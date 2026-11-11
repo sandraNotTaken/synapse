@@ -9,6 +9,7 @@ import DeleteButton from "@/components/dashboard/delete-button";
 import ConfidenceMap from "@/components/dashboard/confidence-map";
 import RetentionPredictor from "@/components/dashboard/retention-predictor";
 import StudyCalendar from "@/components/dashboard/study-calendar";
+import ExamReadinessCard from "@/components/dashboard/exam-readiness-card";
 import { getDashboardData } from "@/lib/dashboard";
 
 export default async function StudyPage() {
@@ -149,6 +150,47 @@ export default async function StudyPage() {
     })
   );
 
+  // Flatten cards for offline Exam Readiness & Weak-Spot Diagnostics
+  const allCardsForReadiness = decks.flatMap((deck) =>
+    deck.cards.map((card) => ({
+      id: card.id,
+      front: card.front,
+      back: card.back,
+      confidence: card.confidence,
+      interval: card.interval,
+      easeFactor: card.easeFactor,
+      repetitions: card.repetitions,
+      dueDate: card.dueDate,
+      deckId: deck.id,
+      deckTitle: deck.title,
+      topicTitle: deck.topic.title,
+      courseTitle: deck.topic.course.title,
+      courseColor: deck.topic.course.color,
+      explanation: card.explanation,
+    }))
+  );
+
+  // Fetch historical practice exams
+  const exams = await prisma.practiceExam.findMany({
+    where: {
+      user: {
+        email: session.user.email,
+      },
+    },
+    select: {
+      id: true,
+      score: true,
+      createdAt: true,
+      topicId: true,
+    },
+  });
+
+  const coursesForFilter = courses.map((c) => ({
+    id: c.id,
+    title: c.title,
+    color: c.color,
+  }));
+
   return (
     <main className="space-y-8 px-2 py-4 sm:px-4 sm:py-6 lg:px-6">
       <div>
@@ -210,6 +252,13 @@ export default async function StudyPage() {
           </CardContent>
         </Card>
       </div>
+
+      {/* Offline Exam Readiness & Weak-Spot Diagnostics */}
+      <ExamReadinessCard
+        cards={allCardsForReadiness}
+        exams={exams}
+        courses={coursesForFilter}
+      />
 
       {/* 14-Day Study Calendar */}
       <StudyCalendar cards={allCardsForCalendar as any} />
