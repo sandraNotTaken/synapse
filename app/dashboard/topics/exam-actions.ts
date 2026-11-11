@@ -41,7 +41,7 @@ Do NOT include markdown formatting or backticks around the json output. Just raw
 
   try {
     const { text } = await generateText({
-      model: groq("llama-3.3-70b-versatile"),
+      model: groq("openai/gpt-oss-120b"),
       prompt,
     });
 
@@ -133,7 +133,7 @@ Provide a friendly 3-sentence summary assessment.`;
 
   try {
     const { text } = await generateText({
-      model: groq("llama-3.3-70b-versatile"),
+      model: groq("openai/gpt-oss-120b"),
       prompt,
     });
     return { success: true, evaluation: text };

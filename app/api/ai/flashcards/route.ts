@@ -106,7 +106,7 @@ ${content.replace(/<img[^>]+>/g, "")}`;
       }
 
       const { text } = await generateText({
-        model: groq("qwen/qwen3.6-27b"),
+        model: groq("qwen/qwen3.8-27b"),
         system: systemPrompt,
         messages: [
           {
@@ -117,9 +117,9 @@ ${content.replace(/<img[^>]+>/g, "")}`;
       });
       textResult = text;
     } else {
-      // Use Llama 3.3 70B for text-only flashcards
+      // Use GPT OSS 120B for text-only flashcards
       const { text } = await generateText({
-        model: groq("llama-3.3-70b-versatile"),
+        model: groq("openai/gpt-oss-120b"),
         system: systemPrompt,
         prompt: promptText,
       });
