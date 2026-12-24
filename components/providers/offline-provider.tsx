@@ -37,6 +37,12 @@ export default function OfflineProvider({ children }: { children: React.ReactNod
   useEffect(() => {
     if (typeof window === "undefined") return;
 
+    const warmSessionCache = () => {
+      if (navigator.onLine) {
+        fetch("/api/auth/session", { credentials: "same-origin" }).catch(() => {});
+      }
+    };
+
     // Register Service Worker for offline browser caching & PWA support
     if ("serviceWorker" in navigator) {
       navigator.serviceWorker.register("/sw.js").then((reg) => {
@@ -44,6 +50,10 @@ export default function OfflineProvider({ children }: { children: React.ReactNod
       }).catch((err) => {
         console.error("Service Worker registration error:", err);
       });
+
+      navigator.serviceWorker.ready.then(() => {
+        warmSessionCache();
+      }).catch(() => {});
     }
 
     // Set initial state
@@ -52,6 +62,7 @@ export default function OfflineProvider({ children }: { children: React.ReactNod
     const handleOnline = () => {
       setIsOffline(false);
       setShowBanner(true);
+      warmSessionCache();
       triggerSync();
     };
 

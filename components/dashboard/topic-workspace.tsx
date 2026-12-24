@@ -2,13 +2,20 @@
 
 import { useState, useTransition, useEffect } from "react";
 import Link from "next/link";
-import { ArrowLeft, Sparkles, Brain, FileText, GraduationCap, Copy, Check, Loader2, X, AlertTriangle, Upload, Volume2, VolumeX } from "lucide-react";
+import { ArrowLeft, Sparkles, Brain, GraduationCap, X, AlertTriangle, Upload, Volume2, VolumeX } from "lucide-react";
 import TopicEditor from "./topic-editor";
 import AIToolbar from "./ai-toolbar";
 import ExamPanel from "./exam-panel";
 import FeynmanPanel from "./feynman-panel";
 import PDFUploadButton from "./pdf-upload-button";
 import DocumentScannerModal from "./document-scanner-modal";
+import TopicAttachmentsPanel, {
+  TopicAttachmentItem,
+} from "./topic-attachments-panel";
+import StudyGuideModal, { StudyGuideData } from "./study-guide-modal";
+import NotebookChatPanel from "./notebook-chat-panel";
+import FormattedMarkdown from "@/components/ui/formatted-markdown";
+import { extractPdfText } from "@/lib/document-extract";
 import { logStudySession } from "@/app/dashboard/study/actions";
 
 interface TopicWorkspaceProps {
@@ -17,6 +24,7 @@ interface TopicWorkspaceProps {
   topicTitle: string;
   courseId: string;
   courseTitle: string;
+  initialAttachments?: TopicAttachmentItem[];
 }
 
 interface QuizQuestion {
@@ -32,9 +40,15 @@ export default function TopicWorkspace({
   topicTitle,
   courseId,
   courseTitle,
+  initialAttachments = [],
 }: TopicWorkspaceProps) {
   const [content, setContent] = useState(initialContent);
   const [scannerOpen, setScannerOpen] = useState(false);
+  const [attachments, setAttachments] =
+    useState<TopicAttachmentItem[]>(initialAttachments);
+  const [selectedAttachmentIds, setSelectedAttachmentIds] = useState<string[]>(
+    []
+  );
 
   // Log study session duration periodically while active in workspace
   useEffect(() => {
@@ -67,9 +81,10 @@ export default function TopicWorkspace({
   const [loadingAction, setLoadingAction] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
-  // Summary Modal state
+  // Summary / Study Guide Modal state
   const [summary, setSummary] = useState<string | null>(null);
-  const [copiedSummary, setCopiedSummary] = useState(false);
+  const [summaryGuide, setSummaryGuide] = useState<StudyGuideData | null>(null);
+  const [summarySources, setSummarySources] = useState<string[]>([]);
 
   // Tutor Explanation panel state
   const [explanation, setExplanation] = useState<string | null>(null);
@@ -126,20 +141,67 @@ export default function TopicWorkspace({
   const [showQuizResults, setShowQuizResults] = useState(false);
   const [activeQuestionIndex, setActiveQuestionIndex] = useState(0);
 
-  // Action: Summarize Notes
+  const toggleAttachmentSelect = (id: string) => {
+    setSelectedAttachmentIds((prev) =>
+      prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]
+    );
+  };
+
+  const ensurePdfAttachmentsExtracted = async (ids: string[]) => {
+    const pendingPdfs = attachments.filter(
+      (att) =>
+        ids.includes(att.id) &&
+        !att.hasExtractedText &&
+        (att.mimeType === "application/pdf" ||
+          att.fileName.toLowerCase().endsWith(".pdf"))
+    );
+
+    for (const att of pendingPdfs) {
+      try {
+        const fileRes = await fetch(att.url);
+        if (!fileRes.ok) continue;
+        const blob = await fileRes.blob();
+        const file = new File([blob], att.fileName, {
+          type: att.mimeType || "application/pdf",
+        });
+        const extractedText = await extractPdfText(file);
+        if (extractedText) {
+          await fetch(`/api/uploads/${att.id}`, {
+            method: "PATCH",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ extractedText }),
+          });
+          setAttachments((prev) =>
+            prev.map((item) =>
+              item.id === att.id ? { ...item, hasExtractedText: true } : item
+            )
+          );
+        }
+      } catch (err) {
+        console.error("Failed to extract PDF attachment text:", att.fileName, err);
+      }
+    }
+  };
+
+  // Action: Summarize Notes (NotebookLM-style Study Guide)
   async function triggerSummarize() {
     setLoadingAction("summarize");
     setErrorMessage(null);
     setSummary(null);
+    setSummaryGuide(null);
+    setSummarySources([]);
     try {
+      await ensurePdfAttachmentsExtracted(selectedAttachmentIds);
       const res = await fetch("/api/ai/summarize", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ content }),
+        body: JSON.stringify({ content, attachmentIds: selectedAttachmentIds }),
       });
       const data = await res.json();
-      if (!res.ok) throw new Error(data.error || "Failed to summarize.");
+      if (!res.ok) throw new Error(data.error || "Failed to generate study guide.");
       setSummary(data.summary);
+      setSummaryGuide(data.studyGuide ?? null);
+      setSummarySources(Array.isArray(data.sources) ? data.sources : []);
     } catch (err: any) {
       setErrorMessage(err.message);
     } finally {
@@ -153,10 +215,11 @@ export default function TopicWorkspace({
     setErrorMessage(null);
     setExplanation(null);
     try {
+      await ensurePdfAttachmentsExtracted(selectedAttachmentIds);
       const res = await fetch("/api/ai/explain", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ content }),
+        body: JSON.stringify({ content, attachmentIds: selectedAttachmentIds }),
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || "Failed to generate explanation.");
@@ -174,10 +237,17 @@ export default function TopicWorkspace({
     setErrorMessage(null);
     setFlashcardSuccess(null);
     try {
+      await ensurePdfAttachmentsExtracted(selectedAttachmentIds);
       const res = await fetch("/api/ai/flashcards", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ content, topicId, count, difficulty }),
+        body: JSON.stringify({
+          content,
+          topicId,
+          count,
+          difficulty,
+          attachmentIds: selectedAttachmentIds,
+        }),
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || "Failed to generate flashcards.");
@@ -201,10 +271,16 @@ export default function TopicWorkspace({
     setShowQuizResults(false);
     setActiveQuestionIndex(0);
     try {
+      await ensurePdfAttachmentsExtracted(selectedAttachmentIds);
       const res = await fetch("/api/ai/quiz", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ content, count, difficulty }),
+        body: JSON.stringify({
+          content,
+          count,
+          difficulty,
+          attachmentIds: selectedAttachmentIds,
+        }),
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || "Failed to generate quiz.");
@@ -298,11 +374,61 @@ export default function TopicWorkspace({
               onChange={setContent}
             />
           </div>
+
+          <TopicAttachmentsPanel
+            topicId={topicId}
+            attachments={attachments}
+            selectedIds={selectedAttachmentIds}
+            onToggleSelect={toggleAttachmentSelect}
+            onAdded={(item) => {
+              setAttachments((prev) => [item, ...prev]);
+              setSelectedAttachmentIds((prev) =>
+                prev.includes(item.id) ? prev : [...prev, item.id]
+              );
+            }}
+            onRemoved={(id) => {
+              setAttachments((prev) => prev.filter((item) => item.id !== id));
+              setSelectedAttachmentIds((prev) =>
+                prev.filter((item) => item !== id)
+              );
+            }}
+          />
+
+          <NotebookChatPanel
+            content={content}
+            selectedAttachments={attachments
+              .filter((att) => selectedAttachmentIds.includes(att.id))
+              .map((att) => ({ id: att.id, fileName: att.fileName }))}
+            onPrepareAttachments={() =>
+              ensurePdfAttachmentsExtracted(selectedAttachmentIds)
+            }
+            onSaveToNotes={(markdown) => {
+              const htmlText = convertMarkdownToHTML(markdown);
+              setContent((prev) => `${prev}<hr />${htmlText}`);
+            }}
+          />
         </div>
 
         {/* Right Sidebar - AI Study tools */}
         <div className="lg:col-span-5 xl:col-span-4">
           <div className="sticky top-20 space-y-6 max-h-[calc(100vh-6rem)] overflow-y-auto no-scrollbar pr-0.5">
+            {selectedAttachmentIds.length > 0 && (
+              <div className="flex items-center justify-between gap-2 rounded-xl border border-indigo-500/30 bg-indigo-500/10 px-3.5 py-2 text-[11px] font-semibold text-indigo-600 dark:text-indigo-300">
+                <span className="flex items-center gap-1.5">
+                  <Sparkles className="h-3.5 w-3.5 shrink-0" />
+                  Referencing {selectedAttachmentIds.length} saved{" "}
+                  {selectedAttachmentIds.length === 1 ? "resource" : "resources"}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setSelectedAttachmentIds([])}
+                  className="cursor-pointer text-[10px] underline hover:opacity-80"
+                >
+                  Clear
+                </button>
+              </div>
+            )}
+
             <AIToolbar
               onSummarize={triggerSummarize}
               onExplain={triggerExplain}
@@ -354,54 +480,20 @@ export default function TopicWorkspace({
         </div>
       )}
 
-      {/* Summary Modal */}
+      {/* NotebookLM-style Study Guide & Audio Overview Modal */}
       {summary && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="summary-modal-title"
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm"
-        >
-          <div className="w-full max-w-2xl overflow-hidden rounded-3xl border border-border bg-card shadow-2xl">
-            <div className="flex items-center justify-between border-b border-border px-6 py-4">
-              <div className="flex items-center gap-2">
-                <FileText className="h-5 w-5 text-indigo-500 dark:text-indigo-400" />
-                <h3 id="summary-modal-title" className="font-semibold text-foreground text-lg">Notes Summary</h3>
-              </div>
-              <button
-                onClick={() => setSummary(null)}
-                aria-label="Close notes summary"
-                className="cursor-pointer rounded-lg p-1 text-muted-foreground hover:bg-muted hover:text-foreground"
-              >
-                <X size={20} />
-              </button>
-            </div>
-            <div className="max-h-[400px] overflow-y-auto p-6 text-foreground leading-relaxed space-y-1">
-              {formatMarkdown(summary)}
-            </div>
-            <div className="flex items-center justify-between border-t border-border bg-muted/40 px-6 py-4">
-              <button
-                onClick={() => {
-                  navigator.clipboard.writeText(summary);
-                  setCopiedSummary(true);
-                  setTimeout(() => setCopiedSummary(false), 2000);
-                }}
-                className="inline-flex cursor-pointer items-center gap-2 rounded-xl border border-border bg-card px-4 py-2.5 text-sm font-semibold text-foreground transition hover:bg-muted"
-              >
-                {copiedSummary ? <Check size={16} className="text-green-400" /> : <Copy size={16} />}
-                {copiedSummary ? "Copied!" : "Copy Summary"}
-              </button>
-              <div className="flex items-center gap-3">
-                <button
-                  onClick={appendSummaryToNotes}
-                  className="cursor-pointer rounded-xl bg-indigo-600 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-indigo-500"
-                >
-                  Append to Notes
-                </button>
-              </div>
-            </div>
-          </div>
-        </div>
+        <StudyGuideModal
+          summary={summary}
+          studyGuide={summaryGuide}
+          sources={summarySources}
+          onClose={() => {
+            setSummary(null);
+            setSummaryGuide(null);
+            setSummarySources([]);
+          }}
+          onAppendToNotes={appendSummaryToNotes}
+          onGenerateFlashcards={() => triggerFlashcards(10, "intermediate")}
+        />
       )}
 
       {/* Explain Tutor Slide-out Panel */}
@@ -439,8 +531,8 @@ export default function TopicWorkspace({
                 </button>
               </div>
             </div>
-            <div className="flex-1 overflow-y-auto p-6 text-foreground leading-relaxed space-y-1">
-              {formatMarkdown(explanation)}
+            <div className="flex-1 overflow-y-auto p-6 text-foreground">
+              <FormattedMarkdown content={explanation} />
             </div>
             <div className="border-t border-border bg-muted/40 px-6 py-4 flex justify-end">
               <button
@@ -651,82 +743,6 @@ export default function TopicWorkspace({
       />
     </main>
   );
-}
-
-function formatMarkdown(text: string) {
-  if (!text) return "";
-  
-  // 1. Remove redundant backslashes, escape quotes, or LaTeX style math syntax if they make it unreadable
-  let cleaned = text
-    .replace(/\\n/g, "\n")
-    .replace(/\\"/g, '"')
-    .replace(/\\/g, ""); // strip all other stray backslashes
-    
-  // 2. Parse basic markdown tags to styled JSX elements
-  const lines = cleaned.split("\n");
-  return lines.map((line, idx) => {
-    // Header 2
-    if (line.startsWith("## ")) {
-      return (
-        <h3 key={idx} className="mt-4 mb-2 text-lg font-bold text-foreground">
-          {line.replace("## ", "")}
-        </h3>
-      );
-    }
-    // Header 3
-    if (line.startsWith("### ")) {
-      return (
-        <h4 key={idx} className="mt-3 mb-1.5 text-base font-bold text-foreground/90">
-          {line.replace("### ", "")}
-        </h4>
-      );
-    }
-    // Header 1
-    if (line.startsWith("# ")) {
-      return (
-        <h2 key={idx} className="mt-5 mb-3 text-xl font-bold text-foreground border-b border-border pb-1">
-          {line.replace("# ", "")}
-        </h2>
-      );
-    }
-    // Bullet point
-    if (line.trim().startsWith("- ") || line.trim().startsWith("* ")) {
-      const bulletContent = line.trim().substring(2);
-      return (
-        <div key={idx} className="ml-4 my-1 flex items-start gap-2 text-foreground/80">
-          <span className="text-indigo-500 dark:text-indigo-400 mt-1.5 shrink-0 select-none">●</span>
-          <span>{parseInlineMarkdown(bulletContent)}</span>
-        </div>
-      );
-    }
-    // Normal paragraph
-    if (line.trim() === "") {
-      return <div key={idx} className="h-2" />;
-    }
-    return (
-      <p key={idx} className="my-1.5 text-foreground/80">
-        {parseInlineMarkdown(line)}
-      </p>
-    );
-  });
-}
-
-function parseInlineMarkdown(text: string) {
-  // Replace bold **text** with JSX structure
-  const parts = text.split(/\*\*([^*]+)\*\*/g);
-  return parts.map((part, i) => {
-    if (i % 2 === 1) {
-      return <strong key={i} className="font-bold text-foreground">{part}</strong>;
-    }
-    // Replace inline code or formulas `text`
-    const subParts = part.split(/`([^`]+)`/g);
-    return subParts.map((subPart, j) => {
-      if (j % 2 === 1) {
-        return <code key={j} className="rounded bg-muted px-1 py-0.5 font-mono text-xs text-indigo-600 dark:text-indigo-300">{subPart}</code>;
-      }
-      return subPart;
-    });
-  });
 }
 
 function convertMarkdownToHTML(markdown: string): string {

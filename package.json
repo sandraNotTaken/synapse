@@ -4,7 +4,8 @@
   "private": true,
   "scripts": {
     "dev": "next dev",
-    "build": "prisma generate && next build",
+    "copy:pdf-worker": "node -e \"require('fs').copyFileSync('node_modules/pdfjs-dist/build/pdf.worker.min.mjs', 'public/pdf.worker.min.mjs')\"",
+    "build": "pnpm run copy:pdf-worker && prisma generate && next build",
     "start": "next start",
     "lint": "eslint"
   },
@@ -30,6 +31,7 @@
     "next": "16.2.10",
     "next-auth": "5.0.0-beta.31",
     "next-themes": "^0.4.6",
+    "pdfjs-dist": "^6.5.438",
     "react": "19.2.4",
     "react-dom": "19.2.4",
     "react-hook-form": "^7.81.0",

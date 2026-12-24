@@ -102,6 +102,7 @@ export default function TopicEditor({
 
       <RichTextEditor
         content={content}
+        topicId={topicId}
         onChange={(newValue) => {
           setContent(newValue);
           setSaved(false);

@@ -3,6 +3,8 @@ import { createGroq } from "@ai-sdk/groq";
 import { generateText } from "ai";
 import { auth } from "@/auth";
 
+export const maxDuration = 60;
+
 export async function POST(req: NextRequest) {
   try {
     const session = await auth();

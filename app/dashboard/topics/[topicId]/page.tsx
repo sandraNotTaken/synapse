@@ -30,12 +30,38 @@ export default async function TopicPage({ params }: Props) {
     },
     include: {
       course: true,
+      attachments: {
+        where: {
+          inLibrary: true,
+        },
+        orderBy: {
+          createdAt: "desc",
+        },
+        select: {
+          id: true,
+          fileName: true,
+          mimeType: true,
+          size: true,
+          extractedText: true,
+          createdAt: true,
+        },
+      },
     },
   });
 
   if (!topic) {
     redirect("/dashboard");
   }
+
+  const initialAttachments = topic.attachments.map((att) => ({
+    id: att.id,
+    fileName: att.fileName,
+    mimeType: att.mimeType,
+    size: att.size,
+    url: `/api/uploads/${att.id}`,
+    hasExtractedText: Boolean(att.extractedText),
+    createdAt: att.createdAt.toISOString(),
+  }));
 
   return (
     <TopicWorkspace
@@ -44,6 +70,7 @@ export default async function TopicPage({ params }: Props) {
       topicTitle={topic.title}
       courseId={topic.courseId}
       courseTitle={topic.course.title}
+      initialAttachments={initialAttachments}
     />
   );
 }

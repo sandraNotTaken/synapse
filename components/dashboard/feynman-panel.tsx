@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { Mic, Brain, Sparkles, Loader2, CheckCircle2 } from "lucide-react";
 import { evaluateFeynmanExplanation } from "@/app/dashboard/topics/exam-actions";
+import FormattedMarkdown from "@/components/ui/formatted-markdown";
 
 interface FeynmanPanelProps {
   topicTitle: string;
@@ -62,14 +63,14 @@ export default function FeynmanPanel({ topicTitle }: FeynmanPanelProps) {
       </div>
 
       {result && (
-        <div className="rounded-2xl border border-indigo-500/30 bg-indigo-500/10 p-4 space-y-2 animate-fade-in text-xs">
-          <div className="flex items-center gap-1.5 text-indigo-600 dark:text-indigo-300 font-bold">
-            <CheckCircle2 className="h-4 w-4" />
+        <div className="rounded-2xl border border-indigo-500/30 bg-indigo-500/10 p-4 sm:p-5 space-y-3 animate-fade-in">
+          <div className="flex items-center gap-2 border-b border-indigo-500/20 pb-2 text-indigo-600 dark:text-indigo-300 font-bold text-xs">
+            <CheckCircle2 className="h-4 w-4 shrink-0" />
             <span>Tutor Feedback</span>
           </div>
-          <p className="text-muted-foreground leading-relaxed pt-1">
-            {result}
-          </p>
+          <div className="pl-1">
+            <FormattedMarkdown content={result} compact />
+          </div>
         </div>
       )}
     </div>

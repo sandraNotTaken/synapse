@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useEffect, useRef } from "react";
+import React, { useState, useRef } from "react";
 import { FileText, UploadCloud, Loader2, CheckCircle2, AlertCircle } from "lucide-react";
 import { useRouter } from "next/navigation";
 import {
@@ -22,29 +22,6 @@ export default function PDFUploadButton({ topicId }: PDFUploadButtonProps) {
 
   const fileInputRef = useRef<HTMLInputElement>(null);
   const router = useRouter();
-
-  // Dynamically load PDF.js client-side
-  useEffect(() => {
-    if (typeof window !== "undefined") {
-      if ((window as any).pdfjsLib) {
-        return;
-      }
-
-      const script = document.createElement("script");
-      script.src = "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.4.120/pdf.min.js";
-      script.async = true;
-      script.onload = () => {
-        const pdfjsLib = (window as any).pdfjsLib;
-        if (pdfjsLib) {
-          pdfjsLib.GlobalWorkerOptions.workerSrc = "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.4.120/pdf.worker.min.js";
-        }
-      };
-      script.onerror = () => {
-        console.warn("Failed to load browser PDF parser library.");
-      };
-      document.body.appendChild(script);
-    }
-  }, []);
 
   const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];

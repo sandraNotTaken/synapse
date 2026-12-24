@@ -1,14 +1,10 @@
 import { NextRequest, NextResponse } from "next/server";
-import { createGroq } from "@ai-sdk/groq";
-import { generateText } from "ai";
 import { prisma } from "@/lib/prisma";
 import { auth } from "@/auth";
-import { promises as fs } from "fs";
-import { join } from "path";
+import { resolveAiContext } from "@/lib/ai-attachments";
+import { formatAiError, runGroqText } from "@/lib/groq-runner";
 
-const groq = createGroq({
-  apiKey: process.env.GROQ_API_KEY,
-});
+export const maxDuration = 60;
 
 export async function POST(req: NextRequest) {
   try {
@@ -18,17 +14,14 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
 
-    const { content, topicId, count, difficulty } = await req.json();
-
-    if (!content || content.trim().replace(/<[^>]*>/g, "").length === 0) {
-      return NextResponse.json(
-        { error: "Notes content is too empty to generate flashcards." },
-        { status: 400 }
-      );
-    }
+    const { content, topicId, count, difficulty, attachmentIds } =
+      await req.json();
 
     if (!topicId) {
-      return NextResponse.json({ error: "Topic ID is required" }, { status: 400 });
+      return NextResponse.json(
+        { error: "Topic ID is required" },
+        { status: 400 }
+      );
     }
 
     const cardCount = typeof count === "number" ? count : 10;
@@ -50,18 +43,22 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: "Topic not found" }, { status: 404 });
     }
 
-    // Extract image URLs from note content
-    const imgRegex = /<img[^>]+src=["']([^"']+)["']/g;
-    let match;
-    const imageUrls: string[] = [];
-    while ((match = imgRegex.exec(content)) !== null) {
-      imageUrls.push(match[1]);
+    const { plainText, images, hasContent } = await resolveAiContext({
+      content,
+      attachmentIds,
+      userEmail: session.user.email,
+    });
+
+    if (!hasContent) {
+      return NextResponse.json(
+        { error: "Notes content is too empty to generate flashcards." },
+        { status: 400 }
+      );
     }
 
-    const systemPrompt =
-      `You are an expert study aid generator. Extract the key terms, definitions, formulas, and concepts from the user's study notes and convert them into exactly ${cardCount} high-quality flashcards (Question/Front and Answer/Back pairs). Ensure questions are clear and answers are concise. Target the question difficulty at a ${diffLevel} level. Your response must be a single raw JSON object matching the requested schema, with no markdown code blocks, preambles, or formatting.`;
+    const systemPrompt = `You are an expert study aid generator. Extract the key terms, definitions, formulas, and concepts from the user's study notes and convert them into exactly ${cardCount} high-quality flashcards (Question/Front and Answer/Back pairs). Ensure questions are clear and answers are concise. Target the question difficulty at a ${diffLevel} level. Your response must be a single raw JSON object matching the requested schema, with no markdown code blocks, preambles, or formatting.`;
 
-    const promptText = `Extract exactly ${cardCount} flashcards of ${diffLevel} difficulty from these study notes and any attached images.
+    const promptText = `Extract exactly ${cardCount} flashcards of ${diffLevel} difficulty from these study notes and any attached images or referenced resources.
 Output schema:
 {
   "cards": [
@@ -73,65 +70,21 @@ Output schema:
 }
 
 Study Notes:
-${content.replace(/<img[^>]+>/g, "")}`;
+${plainText.slice(0, 14000)}`;
 
-    let textResult = "";
-
-    if (imageUrls.length > 0) {
-      // Use Groq Vision model if there are images
-      const messageContent: any[] = [
-        {
-          type: "text",
-          text: promptText,
-        },
-      ];
-
-      for (const url of imageUrls) {
-        try {
-          if (url.startsWith("/uploads/")) {
-            const filePath = join(process.cwd(), "public", url);
-            const buffer = await fs.readFile(filePath);
-            const ext = url.split(".").pop()?.toLowerCase();
-            const mimeType = ext === "png" ? "image/png" : ext === "gif" ? "image/gif" : "image/jpeg";
-
-            messageContent.push({
-              type: "image",
-              image: buffer,
-              mimeType: mimeType,
-            });
-          }
-        } catch (err) {
-          console.error("Failed to read image file for flashcards:", url, err);
-        }
-      }
-
-      const { text } = await generateText({
-        model: groq("qwen/qwen3.8-27b"),
-        system: systemPrompt,
-        messages: [
-          {
-            role: "user",
-            content: messageContent,
-          },
-        ],
-      });
-      textResult = text;
-    } else {
-      // Use GPT OSS 120B for text-only flashcards
-      const { text } = await generateText({
-        model: groq("openai/gpt-oss-120b"),
-        system: systemPrompt,
-        prompt: promptText,
-      });
-      textResult = text;
-    }
+    const textResult = await runGroqText({
+      system: systemPrompt,
+      prompt: promptText,
+      images,
+      maxOutputTokens: 2400,
+    });
 
     let object: { cards?: Array<{ front: string; back: string }> } = {};
     try {
       const match = textResult.match(/\{[\s\S]*\}/);
       const jsonString = match ? match[0] : textResult;
       object = JSON.parse(jsonString);
-    } catch (parseError) {
+    } catch {
       console.error("Failed to parse JSON response:", textResult);
       return NextResponse.json(
         { error: "Generated an invalid response format. Please try again." },
@@ -171,9 +124,10 @@ ${content.replace(/<img[^>]+>/g, "")}`;
     });
   } catch (error) {
     console.error("AI Flashcards error:", error);
-    return NextResponse.json(
-      { error: "Failed to generate flashcards. Please try again." },
-      { status: 500 }
+    const { message, status } = formatAiError(
+      error,
+      "Failed to generate flashcards. Please try again."
     );
+    return NextResponse.json({ error: message }, { status });
   }
 }

@@ -124,12 +124,16 @@ export async function evaluateFeynmanExplanation(topicTitle: string, explanation
 Student's explanation:
 "${explanation}"
 
-Evaluate their explanation. Identify:
-1. What they explained correctly (Strengths).
-2. Any gaps in logic, misconceptions, or overly complex jargon (Gaps).
-3. A simple, intuitive analogy to make the concept stick.
+Evaluate their explanation clearly using these exact three section headings, with short, easy-to-read bullet points and NO dense paragraphs or tables:
 
-Provide a friendly 3-sentence summary assessment.`;
+### Strengths
+- What they explained correctly.
+
+### Gaps to Refine
+- Any gaps in logic, misconceptions, or overly complex jargon.
+
+### Simple Analogy
+- One simple, intuitive analogy to make the concept stick.`;
 
   try {
     const { text } = await generateText({

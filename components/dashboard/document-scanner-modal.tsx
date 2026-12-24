@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useRef } from "react";
+import { useState, useRef } from "react";
 import { Upload, FileText, FileImage, Sparkles, Loader2, CheckCircle2, X, Trash2, Paperclip, AlertCircle } from "lucide-react";
 import {
   extractDocxText,
@@ -28,29 +28,6 @@ export default function DocumentScannerModal({
   const [extracted, setExtracted] = useState(false);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
-
-  // Dynamically load PDF.js client-side if a PDF is queued
-  useEffect(() => {
-    if (typeof window !== "undefined") {
-      if ((window as any).pdfjsLib) {
-        return;
-      }
-
-      const script = document.createElement("script");
-      script.src = "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.4.120/pdf.min.js";
-      script.async = true;
-      script.onload = () => {
-        const pdfjsLib = (window as any).pdfjsLib;
-        if (pdfjsLib) {
-          pdfjsLib.GlobalWorkerOptions.workerSrc = "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.4.120/pdf.worker.min.js";
-        }
-      };
-      script.onerror = () => {
-        console.error("Failed to load PDF.js script");
-      };
-      document.body.appendChild(script);
-    }
-  }, []);
 
   if (!isOpen) return null;
 

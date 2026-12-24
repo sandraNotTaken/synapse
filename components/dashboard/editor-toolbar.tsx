@@ -18,9 +18,10 @@ import {
 
 interface Props {
   editor: Editor | null;
+  topicId?: string;
 }
 
-export default function EditorToolbar({ editor }: Props) {
+export default function EditorToolbar({ editor, topicId }: Props) {
   const fileInputRef = useRef<HTMLInputElement>(null);
   const imageInputRef = useRef<HTMLInputElement>(null);
   const [uploading, setUploading] = useState(false);
@@ -45,6 +46,10 @@ export default function EditorToolbar({ editor }: Props) {
     setUploading(true);
     const formData = new FormData();
     formData.append("file", file);
+    formData.append("inLibrary", "false");
+    if (topicId) {
+      formData.append("topicId", topicId);
+    }
 
     try {
       const res = await fetch("/api/upload", {
@@ -93,7 +98,7 @@ export default function EditorToolbar({ editor }: Props) {
         type="file"
         ref={fileInputRef}
         onChange={(e) => handleFileUpload(e, false)}
-        accept=".pdf,.doc,.docx,.txt,.xls,.xlsx,.ppt,.pptx"
+        accept=".pdf,.doc,.docx,.txt,.md,.xls,.xlsx,.ppt,.pptx"
         className="hidden"
       />
 

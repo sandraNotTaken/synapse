@@ -11,17 +11,15 @@ export async function extractDocxText(file: File): Promise<string> {
 }
 
 /**
- * Extract plain text from a `.pdf` file using the browser-loaded PDF.js library.
+ * Extract plain text from a `.pdf` file completely client-side using the bundled `pdfjs-dist`.
  */
 export async function extractPdfText(
   file: File,
   onProgress?: (page: number, total: number) => void
 ): Promise<string> {
-  const pdfjsLib = (window as unknown as { pdfjsLib?: any }).pdfjsLib;
-  if (!pdfjsLib) {
-    throw new Error(
-      "PDF parser library is still loading. Please try again in a few seconds."
-    );
+  const pdfjsLib = await import("pdfjs-dist");
+  if (!pdfjsLib.GlobalWorkerOptions.workerSrc) {
+    pdfjsLib.GlobalWorkerOptions.workerSrc = "/pdf.worker.min.mjs";
   }
 
   const arrayBuffer = await file.arrayBuffer();
@@ -33,7 +31,9 @@ export async function extractPdfText(
     onProgress?.(i, pdf.numPages);
     const page = await pdf.getPage(i);
     const textContent = await page.getTextContent();
-    const pageText = textContent.items.map((item: any) => item.str).join(" ");
+    const pageText = textContent.items
+      .map((item) => ("str" in item ? item.str : ""))
+      .join(" ");
     extractedText += pageText + "\n";
   }
 

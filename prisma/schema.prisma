@@ -25,6 +25,7 @@ model User {
   xp            Int       @default(0)
   level         Int       @default(1)
   exams         PracticeExam[]
+  attachments   TopicAttachment[]
 }
 
 model Course {
@@ -52,6 +53,7 @@ model Topic {
 
   decks Deck[] @relation("TopicDecks")
   exams PracticeExam[]
+  attachments TopicAttachment[]
 
   @@index([courseId])
 }
@@ -156,6 +158,24 @@ model PracticeExam {
   topic     Topic    @relation(fields: [topicId], references: [id], onDelete: Cascade)
   userId    String
   user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([topicId])
+  @@index([userId])
+}
+
+model TopicAttachment {
+  id            String   @id @default(cuid())
+  fileName      String
+  mimeType      String
+  size          Int
+  data          Bytes
+  extractedText String?
+  inLibrary     Boolean  @default(true)
+  createdAt     DateTime @default(now())
+  topicId       String?
+  topic         Topic?   @relation(fields: [topicId], references: [id], onDelete: Cascade)
+  userId        String
+  user          User     @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([topicId])
   @@index([userId])

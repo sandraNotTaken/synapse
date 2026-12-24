@@ -25,10 +25,10 @@ export default function AIToolbar({
   const actions = [
     {
       id: "summarize",
-      title: "Summarize Notes",
+      title: "Study Guide & Audio Brief",
       icon: FileText,
       handler: onSummarize,
-      description: "Get key takeaways",
+      description: "NotebookLM-style guide, glossary & audio",
     },
     {
       id: "explain",

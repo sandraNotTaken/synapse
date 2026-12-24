@@ -10,11 +10,13 @@ import EditorToolbar from "./editor-toolbar";
 interface Props {
   content: string;
   onChange: (value: string) => void;
+  topicId?: string;
 }
 
 export default function RichTextEditor({
   content,
   onChange,
+  topicId,
 }: Props) {
   const editor = useEditor({
     extensions: [
@@ -52,7 +54,7 @@ export default function RichTextEditor({
 
   return (
     <div className="space-y-4">
-        <EditorToolbar editor={editor} />
+        <EditorToolbar editor={editor} topicId={topicId} />
 
         <EditorContent editor={editor} />
     </div>

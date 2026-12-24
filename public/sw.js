@@ -1,10 +1,12 @@
-const CACHE_NAME = "synapse-cache-v6";
+const CACHE_NAME = "synapse-cache-v7";
 const OFFLINE_URL = "/offline.html";
+const SESSION_CACHE_KEY = "/api/auth/session";
 
 const PRECACHE_ASSETS = [
   "/offline.html",
   "/manifest.json",
   "/globe.svg",
+  "/pdf.worker.min.mjs",
   "/dashboard",
   "/dashboard/study",
   "/dashboard/study/review/weak-spots"
@@ -51,10 +53,17 @@ self.addEventListener("activate", (event) => {
 
 // Fetch Event: Smart Offline Caching for Next.js & NextAuth Session Preservation
 self.addEventListener("fetch", (event) => {
-  // Only handle GET requests
-  if (event.request.method !== "GET") return;
-
   const url = new URL(event.request.url);
+
+  // Only handle GET requests (clear cached session on sign-out)
+  if (event.request.method !== "GET") {
+    if (url.pathname.includes("/api/auth/signout")) {
+      event.waitUntil(
+        caches.open(CACHE_NAME).then((cache) => cache.delete(SESSION_CACHE_KEY))
+      );
+    }
+    return;
+  }
 
   // Ignore Webpack and Turbopack HMR dev sockets
   if (
@@ -64,21 +73,56 @@ self.addEventListener("fetch", (event) => {
     return;
   }
 
-  // Intercept NextAuth Session Endpoint when network is lost so user stays logged in offline!
+  // Cache the real NextAuth session response so offline mode reflects the signed-in user
   if (url.pathname.includes("/api/auth/session")) {
     event.respondWith(
-      fetch(event.request).catch(() => {
-        return new Response(
-          JSON.stringify({
-            user: {
-              name: "Synapse Learner",
-              email: "esewiosarugue@gmail.com",
-            },
-            expires: new Date(Date.now() + 86400000).toISOString(),
-          }),
-          { headers: { "Content-Type": "application/json" } }
-        );
-      })
+      fetch(event.request)
+        .then(async (networkResponse) => {
+          if (networkResponse && networkResponse.ok) {
+            const responseClone = networkResponse.clone();
+            try {
+              const data = await responseClone.json();
+              const cache = await caches.open(CACHE_NAME);
+              if (data && data.user) {
+                await cache.put(
+                  SESSION_CACHE_KEY,
+                  new Response(JSON.stringify(data), {
+                    status: 200,
+                    headers: { "Content-Type": "application/json" },
+                  })
+                );
+              } else {
+                await cache.delete(SESSION_CACHE_KEY);
+              }
+            } catch (e) {
+              // Ignore non-JSON or cache write errors
+            }
+          }
+          return networkResponse;
+        })
+        .catch(async () => {
+          const cached = await caches.match(SESSION_CACHE_KEY);
+          if (cached) {
+            try {
+              const data = await cached.json();
+              if (data && data.user) {
+                return new Response(
+                  JSON.stringify({
+                    ...data,
+                    expires: new Date(Date.now() + 86400000).toISOString(),
+                  }),
+                  { status: 200, headers: { "Content-Type": "application/json" } }
+                );
+              }
+            } catch (e) {
+              // Fall through to null session
+            }
+          }
+          return new Response(JSON.stringify(null), {
+            status: 200,
+            headers: { "Content-Type": "application/json" },
+          });
+        })
     );
     return;
   }
