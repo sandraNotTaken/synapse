@@ -56,15 +56,15 @@ export default function NotificationCenter() {
     }
   };
 
-  // Close dropdown on click outside
+  // Close dropdown on click/tap outside
   useEffect(() => {
-    function handleClickOutside(event: MouseEvent) {
+    function handleClickOutside(event: PointerEvent) {
       if (dropdownRef.current && !dropdownRef.current.contains(event.target as Node)) {
         setIsOpen(false);
       }
     }
-    document.addEventListener("mousedown", handleClickOutside);
-    return () => document.removeEventListener("mousedown", handleClickOutside);
+    document.addEventListener("pointerdown", handleClickOutside);
+    return () => document.removeEventListener("pointerdown", handleClickOutside);
   }, []);
 
   const handleMarkAsRead = async (id: string, event: React.MouseEvent) => {
@@ -145,9 +145,9 @@ export default function NotificationCenter() {
           role="dialog"
           aria-modal="false"
           aria-label="Notifications Dropdown"
-          className="absolute right-0 mt-2 w-80 sm:w-96 rounded-2xl border border-border bg-background/95 p-4 shadow-2xl backdrop-blur-xl animate-fade-in z-50"
+          className="fixed left-3 right-3 top-[4.5rem] mx-auto max-w-md sm:mx-0 sm:max-w-none sm:absolute sm:left-auto sm:right-0 sm:top-full sm:mt-2 sm:w-96 rounded-2xl border border-border bg-background/95 p-4 shadow-2xl backdrop-blur-xl animate-fade-in z-50 max-h-[calc(100dvh-5.5rem)] flex flex-col"
         >
-          <div className="flex items-center justify-between border-b border-border/10 pb-3">
+          <div className="flex items-center justify-between border-b border-border/10 pb-3 shrink-0">
             <div className="flex items-center gap-1.5">
               <Sparkles className="h-4 w-4 text-indigo-500" />
               <span className="text-sm font-bold text-foreground">Updates & Reminders</span>
@@ -170,7 +170,7 @@ export default function NotificationCenter() {
           </div>
 
           {/* List content */}
-          <div className="mt-3 max-h-72 overflow-y-auto space-y-2 pr-1 no-scrollbar">
+          <div className="mt-3 flex-1 min-h-0 max-h-72 overflow-y-auto space-y-2 pr-1 no-scrollbar">
             {notifications.map((notif) => (
               <div
                 key={notif.id}

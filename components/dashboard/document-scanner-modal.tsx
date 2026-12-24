@@ -2,6 +2,13 @@
 
 import { useState, useEffect, useRef } from "react";
 import { Upload, FileText, FileImage, Sparkles, Loader2, CheckCircle2, X, Trash2, Paperclip, AlertCircle } from "lucide-react";
+import {
+  extractDocxText,
+  extractPdfText,
+  getFileExtension,
+  isDocxFile,
+  isPdfFile,
+} from "@/lib/document-extract";
 
 interface DocumentScannerModalProps {
   isOpen: boolean;
@@ -19,7 +26,6 @@ export default function DocumentScannerModal({
   const [statusText, setStatusText] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [extracted, setExtracted] = useState(false);
-  const [pdfLibLoaded, setPdfLibLoaded] = useState(false);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
 
@@ -27,7 +33,6 @@ export default function DocumentScannerModal({
   useEffect(() => {
     if (typeof window !== "undefined") {
       if ((window as any).pdfjsLib) {
-        setPdfLibLoaded(true);
         return;
       }
 
@@ -38,7 +43,6 @@ export default function DocumentScannerModal({
         const pdfjsLib = (window as any).pdfjsLib;
         if (pdfjsLib) {
           pdfjsLib.GlobalWorkerOptions.workerSrc = "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.4.120/pdf.worker.min.js";
-          setPdfLibLoaded(true);
         }
       };
       script.onerror = () => {
@@ -132,15 +136,6 @@ export default function DocumentScannerModal({
     });
   };
 
-  const readFileAsArrayBuffer = (file: File): Promise<ArrayBuffer> => {
-    return new Promise((resolve, reject) => {
-      const reader = new FileReader();
-      reader.onload = () => resolve(reader.result as ArrayBuffer);
-      reader.onerror = (error) => reject(error);
-      reader.readAsArrayBuffer(file);
-    });
-  };
-
   const startExtraction = async () => {
     if (files.length === 0) return;
     setExtracting(true);
@@ -150,24 +145,19 @@ export default function DocumentScannerModal({
     try {
       for (let i = 0; i < files.length; i++) {
         const file = files[i];
-        const ext = file.name.split(".").pop()?.toLowerCase() || "";
+        const ext = getFileExtension(file.name);
+        const title = file.name.replace(/\.[^/.]+$/, "");
         setStatusText(`Processing ${i + 1}/${files.length}: ${file.name}...`);
 
-        if (ext === "pdf") {
-          // Check if PDF.js is ready
-          const pdfjsLib = (window as any).pdfjsLib;
-          if (!pdfjsLib) {
-            throw new Error("PDF parser library is still loading. Please try again in a few seconds.");
+        if (isPdfFile(file)) {
+          const pdfText = await extractPdfText(file);
+          fullExtractedText += `\n\n### Extracted Notes: ${title}\n${pdfText}`;
+        } else if (isDocxFile(file)) {
+          const docxText = await extractDocxText(file);
+          if (!docxText) {
+            throw new Error(`No readable text found in ${file.name}`);
           }
-          const arrayBuffer = await readFileAsArrayBuffer(file);
-          const pdf = await pdfjsLib.getDocument({ data: new Uint8Array(arrayBuffer) }).promise;
-          let pdfText = "";
-          for (let p = 1; p <= pdf.numPages; p++) {
-            const page = await pdf.getPage(p);
-            const textContent = await page.getTextContent();
-            pdfText += textContent.items.map((item: any) => item.str).join(" ") + "\n";
-          }
-          fullExtractedText += `\n\n### Extracted Notes: ${file.name.replace(/\.[^/.]+$/, "")}\n${pdfText}`;
+          fullExtractedText += `\n\n### Extracted Notes: ${title}\n${docxText}`;
         } else if (["png", "jpg", "jpeg", "webp", "gif"].includes(ext)) {
           const base64 = await compressImageForOCR(file);
           const res = await fetch("/api/ai/ocr", {
@@ -179,10 +169,12 @@ export default function DocumentScannerModal({
           if (!res.ok) {
             throw new Error(data.error || `Failed to extract text from ${file.name}`);
           }
-          fullExtractedText += `\n\n### Extracted Notes: ${file.name.replace(/\.[^/.]+$/, "")}\n${data.text}`;
+          fullExtractedText += `\n\n### Extracted Notes: ${title}\n${data.text}`;
         } else if (["txt", "md"].includes(ext)) {
           const text = await readTextFile(file);
-          fullExtractedText += `\n\n### Extracted Notes: ${file.name.replace(/\.[^/.]+$/, "")}\n${text}`;
+          fullExtractedText += `\n\n### Extracted Notes: ${title}\n${text}`;
+        } else if (ext === "doc") {
+          throw new Error("Legacy .doc files are not supported for extraction. Please convert to .docx or .pdf.");
         } else {
           throw new Error(`Unsupported file type: ${ext}`);
         }
@@ -205,9 +197,10 @@ export default function DocumentScannerModal({
   };
 
   const getFileIcon = (fileName: string) => {
-    const ext = fileName.split(".").pop()?.toLowerCase();
+    const ext = getFileExtension(fileName);
     if (ext === "pdf") return <FileText className="h-5 w-5 text-red-500 shrink-0" />;
-    if (["png", "jpg", "jpeg", "webp", "gif"].includes(ext || "")) {
+    if (ext === "docx") return <FileText className="h-5 w-5 text-blue-500 shrink-0" />;
+    if (["png", "jpg", "jpeg", "webp", "gif"].includes(ext)) {
       return <FileImage className="h-5 w-5 text-indigo-500 shrink-0" />;
     }
     return <Paperclip className="h-5 w-5 text-muted-foreground shrink-0" />;
@@ -247,7 +240,7 @@ export default function DocumentScannerModal({
               <div className="rounded-xl border border-dashed border-indigo-500/30 bg-indigo-500/5 p-6 text-center space-y-3">
                 <Upload className="mx-auto h-7 w-7 text-indigo-500 animate-bounce" />
                 <div>
-                  <p className="text-xs font-bold text-foreground">Upload PDFs, Images or Text files</p>
+                  <p className="text-xs font-bold text-foreground">Upload PDFs, Word (.docx), Images or Text files</p>
                   <p className="text-[10px] text-muted-foreground mt-0.5">
                     Extract notes dynamically using client parsing and AI-OCR.
                   </p>
@@ -258,7 +251,7 @@ export default function DocumentScannerModal({
                   <input
                     type="file"
                     ref={fileInputRef}
-                    accept=".pdf,.png,.jpg,.jpeg,.webp,.gif,.txt,.md"
+                    accept=".pdf,.docx,.png,.jpg,.jpeg,.webp,.gif,.txt,.md,application/vnd.openxmlformats-officedocument.wordprocessingml.document"
                     className="hidden"
                     multiple
                     onChange={handleFileChange}

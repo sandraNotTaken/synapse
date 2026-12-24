@@ -4,7 +4,10 @@ const OFFLINE_URL = "/offline.html";
 const PRECACHE_ASSETS = [
   "/offline.html",
   "/manifest.json",
-  "/globe.svg"
+  "/globe.svg",
+  "/dashboard",
+  "/dashboard/study",
+  "/dashboard/study/review/weak-spots"
 ];
 
 // Install Event: Safe Pre-caching
@@ -82,13 +85,29 @@ self.addEventListener("fetch", (event) => {
 
   // Other /api/ routes bypass SW when online, but return 503 JSON when offline
   if (url.pathname.startsWith("/api/")) {
+    // Try network first, cache successful GET responses, and serve from cache when offline
     event.respondWith(
-      fetch(event.request).catch(() => {
-        return new Response(
-          JSON.stringify({ error: "Offline mode active", offline: true }),
-          { status: 503, headers: { "Content-Type": "application/json" } }
-        );
-      })
+      fetch(event.request)
+        .then((networkResponse) => {
+          // Clone and store in cache for future offline use
+          if (networkResponse && networkResponse.status === 200) {
+            const responseClone = networkResponse.clone();
+            caches.open(CACHE_NAME).then((cache) => {
+              cache.put(event.request, responseClone);
+            });
+          }
+          return networkResponse;
+        })
+        .catch(async () => {
+          // Offline: try to serve from cache
+          const cached = await caches.match(event.request);
+          if (cached) return cached;
+          // If not cached, return a friendly JSON error
+          return new Response(
+            JSON.stringify({ error: "Offline mode active", offline: true }),
+            { status: 503, headers: { "Content-Type": "application/json" } }
+          );
+        })
     );
     return;
   }

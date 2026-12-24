@@ -3,7 +3,22 @@ import { writeFile, mkdir } from "fs/promises";
 import { join } from "path";
 import { auth } from "@/auth";
 
-const ALLOWED_EXTENSIONS = ["png", "jpg", "jpeg", "gif", "webp", "pdf", "txt", "md"];
+const ALLOWED_EXTENSIONS = [
+  "png",
+  "jpg",
+  "jpeg",
+  "gif",
+  "webp",
+  "pdf",
+  "txt",
+  "md",
+  "doc",
+  "docx",
+  "xls",
+  "xlsx",
+  "ppt",
+  "pptx",
+];
 const MAX_FILE_SIZE = 10 * 1024 * 1024; // 10MB limit
 
 export async function POST(req: NextRequest) {
@@ -27,7 +42,10 @@ export async function POST(req: NextRequest) {
     const ext = file.name.split(".").pop()?.toLowerCase() || "";
     if (!ALLOWED_EXTENSIONS.includes(ext)) {
       return NextResponse.json(
-        { error: "Invalid file type. Allowed formats: PNG, JPG, GIF, WebP, PDF, TXT, MD" },
+        {
+          error:
+            "Invalid file type. Allowed formats: PNG, JPG, GIF, WebP, PDF, TXT, MD, DOC, DOCX, XLS, XLSX, PPT, PPTX",
+        },
         { status: 400 }
       );
     }

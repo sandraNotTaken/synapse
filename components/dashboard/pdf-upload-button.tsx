@@ -3,6 +3,12 @@
 import React, { useState, useEffect, useRef } from "react";
 import { FileText, UploadCloud, Loader2, CheckCircle2, AlertCircle } from "lucide-react";
 import { useRouter } from "next/navigation";
+import {
+  extractDocxText,
+  extractPdfText,
+  isDocxFile,
+  isPdfFile,
+} from "@/lib/document-extract";
 
 interface PDFUploadButtonProps {
   topicId: string;
@@ -13,7 +19,6 @@ export default function PDFUploadButton({ topicId }: PDFUploadButtonProps) {
   const [status, setStatus] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
-  const [pdfLibLoaded, setPdfLibLoaded] = useState(false);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
   const router = useRouter();
@@ -22,7 +27,6 @@ export default function PDFUploadButton({ topicId }: PDFUploadButtonProps) {
   useEffect(() => {
     if (typeof window !== "undefined") {
       if ((window as any).pdfjsLib) {
-        setPdfLibLoaded(true);
         return;
       }
 
@@ -33,11 +37,10 @@ export default function PDFUploadButton({ topicId }: PDFUploadButtonProps) {
         const pdfjsLib = (window as any).pdfjsLib;
         if (pdfjsLib) {
           pdfjsLib.GlobalWorkerOptions.workerSrc = "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.4.120/pdf.worker.min.js";
-          setPdfLibLoaded(true);
         }
       };
       script.onerror = () => {
-        setError("Failed to load browser PDF parser library. Please reload the page.");
+        console.warn("Failed to load browser PDF parser library.");
       };
       document.body.appendChild(script);
     }
@@ -47,102 +50,84 @@ export default function PDFUploadButton({ topicId }: PDFUploadButtonProps) {
     const file = e.target.files?.[0];
     if (!file) return;
 
-    if (file.type !== "application/pdf") {
-      setError("Please select a valid PDF document.");
+    const isPdf = isPdfFile(file);
+    const isDocx = isDocxFile(file);
+
+    if (!isPdf && !isDocx) {
+      setError("Please select a valid PDF or Word (.docx) document.");
+      if (fileInputRef.current) fileInputRef.current.value = "";
       return;
     }
 
     if (file.size > 8 * 1024 * 1024) {
-      setError("PDF size exceeds 8MB limit.");
+      setError("Document size exceeds 8MB limit.");
+      if (fileInputRef.current) fileInputRef.current.value = "";
       return;
     }
 
     setError(null);
     setSuccess(null);
     setLoading(true);
-    setStatus("Reading PDF content...");
+    setStatus(isDocx ? "Reading Word document..." : "Reading PDF content...");
 
-    const fileReader = new FileReader();
-    fileReader.onload = async function () {
-      try {
-        const pdfjsLib = (window as any).pdfjsLib;
-        if (!pdfjsLib) {
-          throw new Error("PDF parser library is not fully loaded yet.");
-        }
+    try {
+      const extractedText = isDocx
+        ? await extractDocxText(file)
+        : await extractPdfText(file, (_page, total) => {
+            setStatus(`Extracting text from ${total} pages...`);
+          });
 
-        const typedarray = new Uint8Array(this.result as ArrayBuffer);
-        const pdf = await pdfjsLib.getDocument({ data: typedarray }).promise;
-        
-        setStatus(`Extracting text from ${pdf.numPages} pages...`);
-        let extractedText = "";
-
-        for (let i = 1; i <= pdf.numPages; i++) {
-          const page = await pdf.getPage(i);
-          const textContent = await page.getTextContent();
-          const pageText = textContent.items.map((item: any) => item.str).join(" ");
-          extractedText += pageText + "\n";
-        }
-
-        if (extractedText.trim().length < 50) {
-          throw new Error("The PDF document does not contain enough extractable text.");
-        }
-
-        setStatus("Generating automated flashcards... (takes a few seconds)");
-
-        const res = await fetch("/api/ai/flashcards", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            content: extractedText,
-            topicId,
-            count: 10,
-            difficulty: "intermediate",
-          }),
-        });
-
-        const data = await res.json();
-        if (!res.ok) {
-          throw new Error(data.error || "Failed to generate flashcards.");
-        }
-
-        setSuccess(`Successfully generated ${data.cardCount || 10} flashcards!`);
-        setStatus(null);
-        router.refresh();
-      } catch (err: any) {
-        console.error("PDF upload error:", err);
-        setError(err.message || "An error occurred while parsing the PDF.");
-        setStatus(null);
-      } finally {
-        setLoading(false);
-        if (fileInputRef.current) fileInputRef.current.value = "";
+      if (extractedText.length < 50) {
+        throw new Error("The document does not contain enough extractable text.");
       }
-    };
 
-    fileReader.onerror = () => {
-      setError("Failed to read the PDF file.");
-      setLoading(false);
+      setStatus("Generating automated flashcards... (takes a few seconds)");
+
+      const res = await fetch("/api/ai/flashcards", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          content: extractedText,
+          topicId,
+          count: 10,
+          difficulty: "intermediate",
+        }),
+      });
+
+      const data = await res.json();
+      if (!res.ok) {
+        throw new Error(data.error || "Failed to generate flashcards.");
+      }
+
+      setSuccess(`Successfully generated ${data.cardCount || 10} flashcards!`);
       setStatus(null);
-    };
-
-    fileReader.readAsArrayBuffer(file);
+      router.refresh();
+    } catch (err: any) {
+      console.error("Document upload error:", err);
+      setError(err.message || "An error occurred while parsing the document.");
+      setStatus(null);
+    } finally {
+      setLoading(false);
+      if (fileInputRef.current) fileInputRef.current.value = "";
+    }
   };
 
   return (
     <div className="rounded-2xl border border-border bg-card/40 p-5 space-y-4 backdrop-blur-xl">
-      <div className="flex items-center justify-between">
+      <div className="flex items-center justify-between gap-3">
         <div className="space-y-1">
           <h4 className="text-sm font-bold text-foreground flex items-center gap-1.5">
             <FileText className="h-4 w-4 text-indigo-500" />
-            PDF document to Flashcard Deck
+            PDF / DOCX to Flashcard Deck
           </h4>
           <p className="text-[11px] text-muted-foreground">
-            Drag in textbook pages or slides to automatically generate active recall decks.
+            Drag in PDF or Word (.docx) pages or slides to automatically generate active recall decks.
           </p>
         </div>
 
         <button
           type="button"
-          disabled={loading || !pdfLibLoaded}
+          disabled={loading}
           onClick={() => fileInputRef.current?.click()}
           className="flex cursor-pointer items-center gap-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 disabled:bg-muted disabled:text-muted-foreground disabled:cursor-not-allowed px-4 py-2 text-xs font-bold text-white shadow-lg shadow-indigo-600/10 transition shrink-0"
         >
@@ -151,13 +136,13 @@ export default function PDFUploadButton({ topicId }: PDFUploadButtonProps) {
           ) : (
             <UploadCloud className="h-3.5 w-3.5" />
           )}
-          <span>{loading ? "Generating..." : "Upload PDF"}</span>
+          <span>{loading ? "Generating..." : "Upload File"}</span>
         </button>
         <input
           type="file"
           ref={fileInputRef}
           onChange={handleFileChange}
-          accept="application/pdf"
+          accept=".pdf,.docx,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document"
           className="hidden"
         />
       </div>

@@ -69,8 +69,50 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
   },
 
   callbacks: {
+    async signIn({ user, account }) {
+      if (account?.provider === "google" && user.email) {
+        try {
+          const existingUser = await prisma.user.findFirst({
+            where: {
+              email: { equals: user.email, mode: "insensitive" },
+            },
+          });
+
+          if (!existingUser) {
+            await prisma.user.create({
+              data: {
+                email: user.email,
+                name: user.name || user.email.split("@")[0],
+                emailVerified: new Date(),
+              },
+            });
+          }
+          return true;
+        } catch (error) {
+          console.error("Google signIn error:", error);
+          return false;
+        }
+      }
+      return true;
+    },
     async jwt({ token, user }) {
       if (user) {
+        if (user.email) {
+          const dbUser = await prisma.user.findFirst({
+            where: {
+              email: { equals: user.email, mode: "insensitive" },
+            },
+            select: { id: true, email: true, name: true },
+          });
+          if (dbUser) {
+            token.id = dbUser.id;
+            token.email = dbUser.email;
+            token.name = dbUser.name;
+            delete token.picture;
+            delete token.image;
+            return token;
+          }
+        }
         token.id = user.id;
         token.email = user.email;
         token.name = user.name;

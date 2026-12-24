@@ -52,7 +52,10 @@ export default function EditorToolbar({ editor }: Props) {
         body: formData,
       });
 
-      if (!res.ok) throw new Error("Upload failed");
+      if (!res.ok) {
+        const errData = await res.json().catch(() => ({}));
+        throw new Error(errData.error || "Upload failed");
+      }
 
       const data = await res.json();
       const url = data.url;
@@ -67,9 +70,9 @@ export default function EditorToolbar({ editor }: Props) {
           .insertContent(file.name)
           .run();
       }
-    } catch (error) {
+    } catch (error: any) {
       console.error(error);
-      alert("Failed to upload file. Please try again.");
+      alert(error?.message || "Failed to upload file. Please try again.");
     } finally {
       setUploading(false);
       if (event.target) event.target.value = "";
