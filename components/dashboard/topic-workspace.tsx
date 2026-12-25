@@ -16,6 +16,7 @@ import StudyGuideModal, { StudyGuideData } from "./study-guide-modal";
 import NotebookChatPanel from "./notebook-chat-panel";
 import FormattedMarkdown from "@/components/ui/formatted-markdown";
 import { extractPdfText } from "@/lib/document-extract";
+import { markdownToExportHtml } from "@/lib/export-document";
 import { logStudySession } from "@/app/dashboard/study/actions";
 
 interface TopicWorkspaceProps {
@@ -183,7 +184,7 @@ export default function TopicWorkspace({
     }
   };
 
-  // Action: Summarize Notes (NotebookLM-style Study Guide)
+  // Action: Generate Study Guide
   async function triggerSummarize() {
     setLoadingAction("summarize");
     setErrorMessage(null);
@@ -295,39 +296,10 @@ export default function TopicWorkspace({
   // Append Summary to notes
   function appendSummaryToNotes() {
     if (!summary) return;
-    
-    // Clean string and convert basic Markdown to HTML
-    let cleaned = summary
-      .replace(/\\n/g, "\n")
-      .replace(/\\"/g, '"')
-      .replace(/\\/g, "");
-      
-    const lines = cleaned.split("\n");
-    const htmlLines = lines.map((line) => {
-      if (line.startsWith("## ")) {
-        return `<h3>${line.replace("## ", "")}</h3>`;
-      }
-      if (line.startsWith("### ")) {
-        return `<h4>${line.replace("### ", "")}</h4>`;
-      }
-      if (line.startsWith("# ")) {
-        return `<h2>${line.replace("# ", "")}</h2>`;
-      }
-      if (line.trim().startsWith("- ") || line.trim().startsWith("* ")) {
-        const bulletContent = line.trim().substring(2).replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>");
-        return `<li>${bulletContent}</li>`;
-      }
-      if (line.trim() === "") {
-        return "";
-      }
-      const inlineContent = line.replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>");
-      return `<p>${inlineContent}</p>`;
-    });
-
     const formattedSummary = `
       <hr />
       <h2>Notes Summary</h2>
-      ${htmlLines.filter((l) => l !== "").join("")}
+      ${markdownToExportHtml(summary)}
     `;
     setContent((prev) => prev + formattedSummary);
     setSummary(null);
@@ -395,6 +367,7 @@ export default function TopicWorkspace({
           />
 
           <NotebookChatPanel
+            topicTitle={topicTitle}
             content={content}
             selectedAttachments={attachments
               .filter((att) => selectedAttachmentIds.includes(att.id))
@@ -403,13 +376,13 @@ export default function TopicWorkspace({
               ensurePdfAttachmentsExtracted(selectedAttachmentIds)
             }
             onSaveToNotes={(markdown) => {
-              const htmlText = convertMarkdownToHTML(markdown);
+              const htmlText = markdownToExportHtml(markdown);
               setContent((prev) => `${prev}<hr />${htmlText}`);
             }}
           />
         </div>
 
-        {/* Right Sidebar - AI Study tools */}
+        {/* Right Sidebar - Study Tools */}
         <div className="lg:col-span-5 xl:col-span-4">
           <div className="sticky top-20 space-y-6 max-h-[calc(100vh-6rem)] overflow-y-auto no-scrollbar pr-0.5">
             {selectedAttachmentIds.length > 0 && (
@@ -480,7 +453,7 @@ export default function TopicWorkspace({
         </div>
       )}
 
-      {/* NotebookLM-style Study Guide & Audio Overview Modal */}
+      {/* Study Guide & Audio Overview Modal */}
       {summary && (
         <StudyGuideModal
           summary={summary}
@@ -645,33 +618,124 @@ export default function TopicWorkspace({
                 </>
               ) : (
                 <div className="space-y-6">
-                  <div className="text-center py-4 space-y-2">
-                    <h4 className="text-2xl font-black text-foreground">Quiz Completed!</h4>
-                    <p className="text-muted-foreground">
-                      You scored{" "}
-                      <span className="text-indigo-600 dark:text-indigo-400 font-bold">
-                        {
-                          quizQuestions.filter(
-                            (q, idx) => selectedAnswers[idx] === q.correctIndex
-                          ).length
-                        }
-                      </span>{" "}
-                      out of {quizQuestions.length}
-                    </p>
-                  </div>
+                  {(() => {
+                    const rightCount = quizQuestions.filter(
+                      (q, idx) => selectedAnswers[idx] === q.correctIndex
+                    ).length;
+                    const skippedCount = quizQuestions.filter(
+                      (_, idx) => selectedAnswers[idx] === undefined
+                    ).length;
+                    const wrongCount =
+                      quizQuestions.length - rightCount - skippedCount;
+                    const answeredCount = rightCount + wrongCount;
+                    const pct =
+                      answeredCount > 0
+                        ? Math.round((rightCount / answeredCount) * 100)
+                        : null;
 
-                  <div className="space-y-6 border-t border-border pt-6">
-                    {quizQuestions.map((q, idx) => {
-                      const isCorrect = selectedAnswers[idx] === q.correctIndex;
-                      return (
-                        <div key={idx} className="space-y-2 rounded-2xl border border-border bg-card/60 p-4">
-                          <p className="font-bold text-foreground text-sm">
-                            {idx + 1}. {q.question}
+                    return (
+                      <div className="text-center py-2 space-y-4">
+                        <div className="space-y-1">
+                          <h4 className="text-2xl font-black text-foreground">
+                            Quiz Completed!
+                          </h4>
+                          <p className="text-xs text-muted-foreground">
+                            {pct !== null ? (
+                              <>
+                                Accuracy:{" "}
+                                <strong className="text-indigo-600 dark:text-indigo-400">
+                                  {pct}%
+                                </strong>{" "}
+                                ({rightCount} of {answeredCount} answered &middot; excludes {skippedCount} skipped)
+                              </>
+                            ) : (
+                              "All questions were skipped."
+                            )}
                           </p>
-                          <div className="text-xs space-y-1">
-                            <p className={isCorrect ? "text-emerald-600 dark:text-emerald-400" : "text-rose-600 dark:text-rose-400"}>
-                              Your Answer: {q.options[selectedAnswers[idx] ?? -1] || "None selected"}
+                        </div>
+                        <div className="grid grid-cols-3 gap-3">
+                          <div className="rounded-xl border border-emerald-500/20 bg-emerald-500/5 p-3">
+                            <span className="text-[10px] font-bold uppercase tracking-wider text-emerald-600 dark:text-emerald-400 block">
+                              Right
+                            </span>
+                            <span className="text-xl font-black text-emerald-600 dark:text-emerald-400">
+                              {rightCount}
+                            </span>
+                          </div>
+                          <div className="rounded-xl border border-rose-500/20 bg-rose-500/5 p-3">
+                            <span className="text-[10px] font-bold uppercase tracking-wider text-rose-600 dark:text-rose-400 block">
+                              Wrong
+                            </span>
+                            <span className="text-xl font-black text-rose-600 dark:text-rose-400">
+                              {wrongCount}
+                            </span>
+                          </div>
+                          <div className="rounded-xl border border-amber-500/20 bg-amber-500/5 p-3">
+                            <span className="text-[10px] font-bold uppercase tracking-wider text-amber-600 dark:text-amber-400 block">
+                              Skipped
+                            </span>
+                            <span className="text-xl font-black text-amber-600 dark:text-amber-400">
+                              {skippedCount}
+                            </span>
+                          </div>
+                        </div>
+                      </div>
+                    );
+                  })()}
+
+                  <div className="space-y-4 border-t border-border pt-6">
+                    {quizQuestions.map((q, idx) => {
+                      const selected = selectedAnswers[idx];
+                      const isSkipped = selected === undefined;
+                      const isCorrect =
+                        !isSkipped && selected === q.correctIndex;
+                      return (
+                        <div
+                          key={idx}
+                          className={`space-y-2 rounded-2xl border p-4 ${
+                            isCorrect
+                              ? "border-emerald-500/25 bg-emerald-500/[0.03]"
+                              : isSkipped
+                              ? "border-amber-500/25 bg-amber-500/[0.03]"
+                              : "border-rose-500/25 bg-rose-500/[0.03]"
+                          }`}
+                        >
+                          <div className="flex items-start justify-between gap-2">
+                            <p className="font-bold text-foreground text-sm">
+                              {idx + 1}. {q.question}
                             </p>
+                            <span
+                              className={`shrink-0 rounded-full border px-2 py-0.5 text-[9px] font-bold uppercase ${
+                                isCorrect
+                                  ? "border-emerald-500/20 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400"
+                                  : isSkipped
+                                  ? "border-amber-500/25 bg-amber-500/10 text-amber-600 dark:text-amber-400"
+                                  : "border-rose-500/20 bg-rose-500/10 text-rose-600 dark:text-rose-400"
+                              }`}
+                            >
+                              {isCorrect
+                                ? "Right"
+                                : isSkipped
+                                ? "Skipped"
+                                : "Wrong"}
+                            </span>
+                          </div>
+                          <div className="text-xs space-y-1">
+                            {isSkipped ? (
+                              <p className="text-amber-600 dark:text-amber-400 font-medium">
+                                Skipped &mdash; not marked right or wrong.
+                              </p>
+                            ) : (
+                              <p
+                                className={
+                                  isCorrect
+                                    ? "text-emerald-600 dark:text-emerald-400"
+                                    : "text-rose-600 dark:text-rose-400"
+                                }
+                              >
+                                Your Answer: {q.options[selected]}
+                              </p>
+                            )}
                             {!isCorrect && (
                               <p className="text-emerald-600 dark:text-emerald-400 font-semibold">
                                 Correct: {q.options[q.correctIndex]}
@@ -690,7 +754,7 @@ export default function TopicWorkspace({
             </div>
 
             {/* Quiz Footer controls */}
-            <div className="border-t border-border bg-muted/40 px-6 py-4 flex justify-between">
+            <div className="border-t border-border bg-muted/40 px-6 py-4 flex flex-wrap items-center justify-between gap-2">
               {!showQuizResults ? (
                 <>
                   <button
@@ -701,23 +765,43 @@ export default function TopicWorkspace({
                     Previous
                   </button>
 
-                  {activeQuestionIndex < quizQuestions.length - 1 ? (
+                  <div className="flex items-center gap-2">
                     <button
-                      disabled={selectedAnswers[activeQuestionIndex] === undefined}
-                      onClick={() => setActiveQuestionIndex((prev) => prev + 1)}
-                      className="cursor-pointer rounded-xl bg-indigo-600 px-5 py-2 text-sm font-semibold text-white hover:bg-indigo-500 disabled:opacity-50"
+                      type="button"
+                      onClick={() => {
+                        setSelectedAnswers((prev) => {
+                          const copy = { ...prev };
+                          delete copy[activeQuestionIndex];
+                          return copy;
+                        });
+                        if (activeQuestionIndex < quizQuestions.length - 1) {
+                          setActiveQuestionIndex((prev) => prev + 1);
+                        } else {
+                          setShowQuizResults(true);
+                        }
+                      }}
+                      className="cursor-pointer rounded-xl border border-amber-500/30 bg-amber-500/10 px-4 py-2 text-sm font-semibold text-amber-600 dark:text-amber-400 hover:bg-amber-500/20"
                     >
-                      Next Question
+                      Skip
                     </button>
-                  ) : (
-                    <button
-                      disabled={Object.keys(selectedAnswers).length < quizQuestions.length}
-                      onClick={() => setShowQuizResults(true)}
-                      className="cursor-pointer rounded-xl bg-green-600 px-5 py-2 text-sm font-semibold text-white hover:bg-green-500 disabled:opacity-50"
-                    >
-                      Submit Quiz
-                    </button>
-                  )}
+
+                    {activeQuestionIndex < quizQuestions.length - 1 ? (
+                      <button
+                        disabled={selectedAnswers[activeQuestionIndex] === undefined}
+                        onClick={() => setActiveQuestionIndex((prev) => prev + 1)}
+                        className="cursor-pointer rounded-xl bg-indigo-600 px-5 py-2 text-sm font-semibold text-white hover:bg-indigo-500 disabled:opacity-50"
+                      >
+                        Next Question
+                      </button>
+                    ) : (
+                      <button
+                        onClick={() => setShowQuizResults(true)}
+                        className="cursor-pointer rounded-xl bg-green-600 px-5 py-2 text-sm font-semibold text-white hover:bg-green-500"
+                      >
+                        Submit Quiz
+                      </button>
+                    )}
+                  </div>
                 </>
               ) : (
                 <button
@@ -737,73 +821,10 @@ export default function TopicWorkspace({
         isOpen={scannerOpen}
         onClose={() => setScannerOpen(false)}
         onExtractedText={(text) => {
-          const htmlText = convertMarkdownToHTML(text);
+          const htmlText = markdownToExportHtml(text);
           setContent((prev) => prev + htmlText);
         }}
       />
     </main>
   );
-}
-
-function convertMarkdownToHTML(markdown: string): string {
-  if (!markdown) return "";
-
-  const lines = markdown.split("\n");
-  let html = "";
-  let inList = false;
-
-  const parseInline = (text: string) => {
-    return text
-      .replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>")
-      .replace(/`([^`]+)`/g, '<code class="rounded bg-muted px-1.5 py-0.5 font-mono text-[11px] text-indigo-600 dark:text-indigo-400 bg-indigo-500/5">$1</code>');
-  };
-
-  for (let line of lines) {
-    const trimmed = line.trim();
-
-    // Handle horizontal rule
-    if (trimmed === "---") {
-      if (inList) {
-        html += "</ul>";
-        inList = false;
-      }
-      html += "<hr />";
-      continue;
-    }
-
-    // Handle list closing
-    if (inList && !trimmed.startsWith("- ") && !trimmed.startsWith("* ") && !trimmed.startsWith("1. ")) {
-      html += "</ul>";
-      inList = false;
-    }
-
-    if (trimmed.startsWith("### ")) {
-      html += `<h3>${parseInline(trimmed.substring(4))}</h3>`;
-    } else if (trimmed.startsWith("## ")) {
-      html += `<h2>${parseInline(trimmed.substring(3))}</h2>`;
-    } else if (trimmed.startsWith("# ")) {
-      html += `<h1>${parseInline(trimmed.substring(2))}</h1>`;
-    } else if (trimmed.startsWith("- ") || trimmed.startsWith("* ")) {
-      if (!inList) {
-        html += '<ul class="list-disc pl-5 my-2 space-y-1">';
-        inList = true;
-      }
-      const itemContent = trimmed.substring(2);
-      html += `<li>${parseInline(itemContent)}</li>`;
-    } else if (trimmed.startsWith("> ")) {
-      html += `<blockquote class="border-l-4 border-indigo-500/30 pl-4 italic text-muted-foreground my-3">${parseInline(trimmed.substring(2))}</blockquote>`;
-    } else if (trimmed === "") {
-      // Empty line - just spacing
-      continue;
-    } else {
-      // Normal paragraph
-      html += `<p class="leading-relaxed mb-4 text-foreground/90">${parseInline(trimmed)}</p>`;
-    }
-  }
-
-  if (inList) {
-    html += "</ul>";
-  }
-
-  return html;
 }

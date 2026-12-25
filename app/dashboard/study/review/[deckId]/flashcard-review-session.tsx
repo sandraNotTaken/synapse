@@ -2,7 +2,7 @@
 
 import { useState, useRef } from "react";
 import Link from "next/link";
-import { ArrowLeft, RotateCw, Award, Calendar, Flame, AlertCircle, ChevronLeft, ChevronRight, WifiOff, CheckCircle2, XCircle, AlertTriangle, ShieldCheck, Mic, MicOff } from "lucide-react";
+import { ArrowLeft, RotateCw, Award, Calendar, Flame, AlertCircle, ChevronLeft, ChevronRight, WifiOff, CheckCircle2, XCircle, SkipForward, ShieldCheck, Mic, MicOff } from "lucide-react";
 import { logStudySession, updateCardConfidence } from "@/app/dashboard/study/actions";
 import { useOffline } from "@/components/providers/offline-provider";
 import { useKeyboardShortcuts } from "@/hooks/use-keyboard-shortcuts";
@@ -27,9 +27,11 @@ export default function FlashcardReviewSession({
   courseColor,
   cards,
 }: FlashcardReviewSessionProps) {
+  const [activeCards, setActiveCards] = useState<Card[]>(cards);
   const [currentIndex, setCurrentIndex] = useState(0);
   const [isFlipped, setIsFlipped] = useState(false);
   const [ratings, setRatings] = useState<Record<string, "again" | "hard" | "good" | "easy" | "skipped">>({});
+  const [resultFilter, setResultFilter] = useState<"all" | "right" | "wrong" | "skipped">("all");
   const [sessionCompleted, setSessionCompleted] = useState(false);
   const [isListening, setIsListening] = useState(false);
   const [transcript, setTranscript] = useState("");
@@ -65,7 +67,7 @@ export default function FlashcardReviewSession({
       rec.onresult = (event: any) => {
         const resultText = event.results[0][0].transcript;
         setTranscript(resultText);
-        calculateSimilarity(resultText, cards[currentIndex].back);
+        calculateSimilarity(resultText, activeCards[currentIndex].back);
       };
 
       rec.onerror = (event: any) => {
@@ -155,7 +157,7 @@ export default function FlashcardReviewSession({
         }
       },
     },
-    [sessionCompleted, isFlipped, currentIndex, cards]
+    [sessionCompleted, isFlipped, currentIndex, activeCards]
   );
 
   if (cards.length === 0) {
@@ -177,7 +179,7 @@ export default function FlashcardReviewSession({
     );
   }
 
-  const currentCard = cards[currentIndex];
+  const currentCard = activeCards[currentIndex] ?? activeCards[0];
 
   const handleRate = async (rating: "again" | "hard" | "good" | "easy" | "skipped") => {
     if (rating !== "skipped") {
@@ -194,10 +196,12 @@ export default function FlashcardReviewSession({
 
     setRatings((prev) => ({ ...prev, [currentCard.id]: rating }));
     setIsFlipped(false);
+    setTranscript("");
+    setSimilarityScore(null);
 
     // Timeout to let the flip animation finish before loading next card
     setTimeout(async () => {
-      if (currentIndex < cards.length - 1) {
+      if (currentIndex < activeCards.length - 1) {
         setCurrentIndex((prev) => prev + 1);
       } else {
         await completeSession();
@@ -216,6 +220,7 @@ export default function FlashcardReviewSession({
         console.error("Failed to log study session:", err);
       }
     }
+    setResultFilter("all");
     setSessionCompleted(true);
   };
 
@@ -231,12 +236,12 @@ export default function FlashcardReviewSession({
   };
 
   const handleNext = async () => {
-    // If moving next without rating, count it as skipped
+    // If moving next without rating, count it as skipped (never right or wrong)
     if (!ratings[currentCard.id]) {
       setRatings((prev) => ({ ...prev, [currentCard.id]: "skipped" }));
     }
 
-    if (currentIndex < cards.length - 1) {
+    if (currentIndex < activeCards.length - 1) {
       setIsFlipped(false);
       setTranscript("");
       setSimilarityScore(null);
@@ -248,18 +253,43 @@ export default function FlashcardReviewSession({
     }
   };
 
-  // Score aggregations
-  const rightCount = cards.filter(
+  // Score aggregations (skipped cards are strictly excluded from Right/Wrong & accuracy)
+  const rightCount = activeCards.filter(
     (c) => ratings[c.id] === "good" || ratings[c.id] === "easy"
   ).length;
 
-  const failedCount = cards.filter(
+  const failedCount = activeCards.filter(
     (c) => ratings[c.id] === "again" || ratings[c.id] === "hard"
   ).length;
 
-  const skippedCount = cards.filter(
+  const skippedCards = activeCards.filter(
     (c) => ratings[c.id] === "skipped" || !ratings[c.id]
-  ).length;
+  );
+  const skippedCount = skippedCards.length;
+  const answeredCount = rightCount + failedCount;
+  const accuracyPercent =
+    answeredCount > 0 ? Math.round((rightCount / answeredCount) * 100) : null;
+
+  const filteredCards = activeCards.filter((card) => {
+    const rating = ratings[card.id];
+    if (resultFilter === "right") return rating === "good" || rating === "easy";
+    if (resultFilter === "wrong") return rating === "again" || rating === "hard";
+    if (resultFilter === "skipped") return rating === "skipped" || !rating;
+    return true;
+  });
+
+  const handleReviewSkipped = () => {
+    if (skippedCards.length === 0) return;
+    setActiveCards(skippedCards);
+    setRatings({});
+    setCurrentIndex(0);
+    setIsFlipped(false);
+    setTranscript("");
+    setSimilarityScore(null);
+    setResultFilter("all");
+    startTimeRef.current = Date.now();
+    setSessionCompleted(false);
+  };
 
   return (
     <div className="w-full max-w-lg space-y-6">
@@ -286,7 +316,7 @@ export default function FlashcardReviewSession({
           <div className="h-1.5 w-full overflow-hidden rounded-full bg-muted">
             <div
               className="h-full bg-gradient-to-r from-indigo-500 to-cyan-400 transition-all duration-300"
-              style={{ width: `${((currentIndex + 1) / cards.length) * 100}%` }}
+              style={{ width: `${((currentIndex + 1) / activeCards.length) * 100}%` }}
             />
           </div>
 
@@ -341,7 +371,7 @@ export default function FlashcardReviewSession({
                     Question / Term
                   </span>
                   <span className="rounded-full bg-indigo-500/10 px-3 py-1 text-[11px] font-bold text-indigo-500">
-                    Card {currentIndex + 1} of {cards.length}
+                    Card {currentIndex + 1} of {activeCards.length}
                   </span>
                 </div>
 
@@ -401,7 +431,7 @@ export default function FlashcardReviewSession({
                     Answer / Explanation
                   </span>
                   <span className="rounded-full bg-cyan-500/10 px-3 py-1 text-[11px] font-bold text-cyan-500">
-                    Card {currentIndex + 1} of {cards.length}
+                    Card {currentIndex + 1} of {activeCards.length}
                   </span>
                 </div>
 
@@ -459,7 +489,7 @@ export default function FlashcardReviewSession({
             </button>
             
             <span className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground">
-              Card {currentIndex + 1} of {cards.length}
+              Card {currentIndex + 1} of {activeCards.length}
             </span>
             
             <button
@@ -467,7 +497,7 @@ export default function FlashcardReviewSession({
               onClick={handleNext}
               className="flex cursor-pointer items-center justify-center gap-1.5 rounded-xl border border-border bg-card px-3.5 py-2 text-xs font-semibold text-muted-foreground transition hover:bg-muted hover:text-foreground"
             >
-              <span>{currentIndex === cards.length - 1 ? "Finish" : "Next"}</span>
+              <span>{currentIndex === activeCards.length - 1 ? "Finish" : "Next"}</span>
               <ChevronRight className="h-4 w-4" />
             </button>
           </div>
@@ -554,14 +584,14 @@ export default function FlashcardReviewSession({
             </p>
           </div>
 
-          {/* Twitter Analytics Style Pass/Fail/Skip Grid */}
+          {/* Right / Wrong / Skipped Scorecard */}
           <div className="grid grid-cols-3 gap-3">
             <div className="rounded-xl border border-emerald-500/20 bg-emerald-500/5 p-3 text-center">
               <span className="text-[9px] font-bold text-emerald-600 dark:text-emerald-400 uppercase tracking-wider block">Right</span>
               <h4 className="text-lg font-black text-emerald-600 dark:text-emerald-400 mt-0.5">{rightCount}</h4>
             </div>
             <div className="rounded-xl border border-rose-500/20 bg-rose-500/5 p-3 text-center">
-              <span className="text-[9px] font-bold text-rose-600 dark:text-rose-400 uppercase tracking-wider block">Failed</span>
+              <span className="text-[9px] font-bold text-rose-600 dark:text-rose-400 uppercase tracking-wider block">Wrong</span>
               <h4 className="text-lg font-black text-rose-600 dark:text-rose-400 mt-0.5">{failedCount}</h4>
             </div>
             <div className="rounded-xl border border-amber-500/20 bg-amber-500/5 p-3 text-center">
@@ -570,18 +600,51 @@ export default function FlashcardReviewSession({
             </div>
           </div>
 
-          {/* Card-by-Card Detailed Result breakdown with explanation for ALL */}
+          {accuracyPercent !== null && (
+            <p className="text-[11px] font-semibold text-muted-foreground">
+              Accuracy: <strong className="text-foreground">{accuracyPercent}%</strong>{" "}
+              ({rightCount} of {answeredCount} answered &middot; excludes {skippedCount} skipped)
+            </p>
+          )}
+
+          {/* Card-by-Card Detailed Result breakdown with filter tabs */}
           <div className="space-y-3 text-left">
-            <h3 className="text-xs font-bold uppercase tracking-wider text-muted-foreground border-b border-border/60 pb-2">
-              Review Breakdown & Explanations
-            </h3>
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border/60 pb-2">
+              <h3 className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
+                Review Breakdown
+              </h3>
+              <div className="flex flex-wrap gap-1">
+                {(
+                  [
+                    { id: "all", label: `All (${activeCards.length})` },
+                    { id: "right", label: `Right (${rightCount})` },
+                    { id: "wrong", label: `Wrong (${failedCount})` },
+                    { id: "skipped", label: `Skipped (${skippedCount})` },
+                  ] as const
+                ).map((tab) => (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    onClick={() => setResultFilter(tab.id)}
+                    className={`cursor-pointer rounded-lg px-2 py-1 text-[10px] font-bold transition ${
+                      resultFilter === tab.id
+                        ? "bg-indigo-600 text-white"
+                        : "bg-muted/60 text-muted-foreground hover:text-foreground"
+                    }`}
+                  >
+                    {tab.label}
+                  </button>
+                ))}
+              </div>
+            </div>
 
             <div className="space-y-3">
-              {cards.map((card, idx) => {
+              {filteredCards.map((card, idx) => {
                 const rating = ratings[card.id];
                 const isRight = rating === "good" || rating === "easy";
                 const isFail = rating === "again" || rating === "hard";
                 const isSkipped = rating === "skipped" || !rating;
+                const cardNumber = activeCards.findIndex((c) => c.id === card.id) + 1 || idx + 1;
 
                 return (
                   <div
@@ -591,11 +654,11 @@ export default function FlashcardReviewSession({
                         ? "border-emerald-500/20 bg-emerald-500/[0.02]"
                         : isFail
                         ? "border-rose-500/20 bg-rose-500/[0.02]"
-                        : "border-amber-500/20 bg-amber-500/[0.02]"
+                        : "border-amber-500/25 bg-amber-500/[0.03]"
                     }`}
                   >
                     <div className="flex items-center justify-between border-b border-border/40 pb-2">
-                      <span className="font-bold text-foreground">Card #{idx + 1}</span>
+                      <span className="font-bold text-foreground">Card #{cardNumber}</span>
                       
                       {isRight && (
                         <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[9px] font-bold uppercase bg-emerald-500/10 text-emerald-500 border border-emerald-500/20">
@@ -607,14 +670,14 @@ export default function FlashcardReviewSession({
                       {isFail && (
                         <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[9px] font-bold uppercase bg-rose-500/10 text-rose-500 border border-rose-500/20">
                           <XCircle className="h-3 w-3" />
-                          <span>Failed</span>
+                          <span>Wrong</span>
                         </span>
                       )}
                       
                       {isSkipped && (
-                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[9px] font-bold uppercase bg-amber-500/10 text-amber-500 border border-amber-500/20">
-                          <AlertTriangle className="h-3 w-3" />
-                          <span>Skipped</span>
+                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[9px] font-bold uppercase bg-amber-500/10 text-amber-600 dark:text-amber-400 border border-amber-500/25">
+                          <SkipForward className="h-3 w-3" />
+                          <span>Skipped &mdash; Not Graded</span>
                         </span>
                       )}
                     </div>
@@ -647,21 +710,36 @@ export default function FlashcardReviewSession({
           </div>
 
           {/* Action buttons */}
-          <div className="flex items-center gap-3 pt-2 border-t border-border/60">
+          <div className="flex flex-wrap items-center gap-2.5 pt-2 border-t border-border/60">
+            {skippedCount > 0 && (
+              <button
+                type="button"
+                onClick={handleReviewSkipped}
+                className="flex-1 min-w-[140px] cursor-pointer rounded-xl border border-amber-500/30 bg-amber-500/10 py-3 px-3 text-xs font-bold text-amber-600 dark:text-amber-400 hover:bg-amber-500/20 transition inline-flex items-center justify-center gap-1.5"
+              >
+                <SkipForward className="h-3.5 w-3.5" />
+                Review Skipped ({skippedCount})
+              </button>
+            )}
             <button
               onClick={() => {
+                setActiveCards(cards);
                 setCurrentIndex(0);
                 setIsFlipped(false);
                 setRatings({});
+                setResultFilter("all");
+                setTranscript("");
+                setSimilarityScore(null);
+                startTimeRef.current = Date.now();
                 setSessionCompleted(false);
               }}
-              className="flex-1 cursor-pointer rounded-xl border border-border bg-card py-3 text-xs font-bold text-muted-foreground hover:bg-muted hover:text-foreground transition"
+              className="flex-1 min-w-[120px] cursor-pointer rounded-xl border border-border bg-card py-3 px-3 text-xs font-bold text-muted-foreground hover:bg-muted hover:text-foreground transition"
             >
-              Restart Session
+              Restart Deck
             </button>
             <Link
               href="/dashboard/study"
-              className="flex-1 cursor-pointer rounded-xl bg-indigo-600 py-3 text-xs font-bold text-white hover:bg-indigo-500 transition text-center"
+              className="flex-1 min-w-[100px] cursor-pointer rounded-xl bg-indigo-600 py-3 px-3 text-xs font-bold text-white hover:bg-indigo-500 transition text-center"
             >
               Finish
             </Link>

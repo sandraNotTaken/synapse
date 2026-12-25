@@ -155,7 +155,7 @@ export default function TopicAttachmentsPanel({
             )}
           </h3>
           <p className="text-[11px] text-muted-foreground leading-relaxed">
-            Store images, PDFs, or Word (.docx) files here without scanning. Toggle &ldquo;Use in AI&rdquo; on any file when you want AI tools to reference it.
+            Store images, PDFs, or Word (.docx) files here without scanning. Toggle &ldquo;Source&rdquo; on any file to reference it in Study Tools and Notebook Chat.
           </p>
         </div>
 
@@ -233,8 +233,8 @@ export default function TopicAttachmentsPanel({
                     }`}
                     title={
                       isSelected
-                        ? "Included in AI context"
-                        : "Include in AI context"
+                        ? "Included in Notebook sources"
+                        : "Include in Notebook sources"
                     }
                   >
                     {isSelected ? (
@@ -242,7 +242,7 @@ export default function TopicAttachmentsPanel({
                     ) : (
                       <Sparkles className="h-3 w-3" />
                     )}
-                    <span>AI</span>
+                    <span>Source</span>
                   </button>
 
                   <a

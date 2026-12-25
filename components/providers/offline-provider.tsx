@@ -37,9 +37,29 @@ export default function OfflineProvider({ children }: { children: React.ReactNod
   useEffect(() => {
     if (typeof window === "undefined") return;
 
-    const warmSessionCache = () => {
-      if (navigator.onLine) {
-        fetch("/api/auth/session", { credentials: "same-origin" }).catch(() => {});
+    const warmOfflineRoutes = () => {
+      if (!navigator.onLine) return;
+      fetch("/api/auth/session", { credentials: "same-origin" }).catch(() => {});
+
+      const currentPath = window.location.pathname;
+      if (!currentPath.startsWith("/dashboard")) return;
+
+      const routesToWarm = Array.from(
+        new Set([
+          currentPath,
+          "/dashboard",
+          "/dashboard/study",
+          "/dashboard/courses",
+          "/dashboard/decks",
+          "/dashboard/study/review/weak-spots",
+        ])
+      );
+
+      for (const route of routesToWarm) {
+        fetch(route, {
+          credentials: "same-origin",
+          headers: { Accept: "text/html" },
+        }).catch(() => {});
       }
     };
 
@@ -52,7 +72,7 @@ export default function OfflineProvider({ children }: { children: React.ReactNod
       });
 
       navigator.serviceWorker.ready.then(() => {
-        warmSessionCache();
+        warmOfflineRoutes();
       }).catch(() => {});
     }
 
@@ -62,7 +82,7 @@ export default function OfflineProvider({ children }: { children: React.ReactNod
     const handleOnline = () => {
       setIsOffline(false);
       setShowBanner(true);
-      warmSessionCache();
+      warmOfflineRoutes();
       triggerSync();
     };
 

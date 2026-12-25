@@ -14,7 +14,7 @@ export async function POST(req: NextRequest) {
 
     if (!process.env.GROQ_API_KEY) {
       return NextResponse.json(
-        { error: "Groq API key is not configured on the server. Please add GROQ_API_KEY to your environment variables." },
+        { error: "Document scanner service is not configured on the server." },
         { status: 500 }
       );
     }

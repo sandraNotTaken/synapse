@@ -28,7 +28,7 @@ export default function AIToolbar({
       title: "Study Guide & Audio Brief",
       icon: FileText,
       handler: onSummarize,
-      description: "NotebookLM-style guide, glossary & audio",
+      description: "Structured study guide, glossary & audio",
     },
     {
       id: "explain",

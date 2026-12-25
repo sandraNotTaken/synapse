@@ -43,7 +43,7 @@
       border: 1px solid var(--border);
       border-radius: 1.5rem;
       padding: 2.5rem 2rem;
-      max-width: 420px;
+      max-width: 440px;
       width: 100%;
       text-align: center;
       box-shadow: 0 20px 25px -5px rgba(0, 0, 0, 0.1);
@@ -82,19 +82,33 @@
       font-weight: 700;
       margin-bottom: 1rem;
     }
-    button {
-      background-color: var(--accent);
-      color: white;
-      border: none;
+    .actions {
+      display: flex;
+      flex-direction: column;
+      gap: 0.65rem;
+    }
+    button, .link-btn {
+      display: inline-block;
+      text-decoration: none;
       border-radius: 0.85rem;
-      padding: 0.85rem 1.75rem;
+      padding: 0.8rem 1.5rem;
       font-size: 0.875rem;
       font-weight: 700;
       cursor: pointer;
       width: 100%;
       transition: opacity 0.2s;
     }
-    button:hover {
+    button {
+      background-color: var(--accent);
+      color: white;
+      border: none;
+    }
+    .link-btn {
+      background-color: transparent;
+      color: var(--text);
+      border: 1px solid var(--border);
+    }
+    button:hover, .link-btn:hover {
       opacity: 0.9;
     }
   </style>
@@ -115,9 +129,13 @@
     </div>
     <h1>You are Offline</h1>
     <p>
-      Don't worry! Your note edits and flashcard ratings are safely stored locally in your browser. Synapse will sync them to the database as soon as connection returns.
+      This page hasn&apos;t been cached yet. Your saved note edits and flashcard ratings remain stored locally and will sync when your connection returns.
     </p>
-    <button onclick="window.location.reload()">Retry Connection</button>
+    <div class="actions">
+      <a class="link-btn" href="/dashboard">Open Cached Dashboard</a>
+      <a class="link-btn" href="/dashboard/study">Open Study Hub</a>
+      <button onclick="window.location.reload()">Retry Connection</button>
+    </div>
   </div>
 </body>
 </html>

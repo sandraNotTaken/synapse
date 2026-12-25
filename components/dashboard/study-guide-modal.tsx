@@ -16,7 +16,7 @@ import {
   ChevronUp,
   Headphones,
 } from "lucide-react";
-import FormattedMarkdown from "@/components/ui/formatted-markdown";
+import FormattedMarkdown, { stripRawHtml } from "@/components/ui/formatted-markdown";
 
 export interface StudyGuideData {
   title: string;
@@ -145,7 +145,7 @@ export default function StudyGuideModal({
                   id="summary-modal-title"
                   className="font-bold text-foreground text-base sm:text-lg truncate"
                 >
-                  {studyGuide?.title || "Study Guide"}
+                  {stripRawHtml(studyGuide?.title || "Study Guide")}
                 </h3>
                 <p className="text-[11px] text-muted-foreground">
                   Grounded Notebook Briefing
@@ -271,7 +271,7 @@ export default function StudyGuideModal({
                   Executive Overview
                 </p>
                 <p className="text-sm text-foreground/90 leading-relaxed">
-                  {studyGuide.executiveOverview}
+                  {stripRawHtml(studyGuide.executiveOverview)}
                 </p>
               </div>
 
@@ -283,11 +283,11 @@ export default function StudyGuideModal({
                   >
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <h4 className="text-sm font-bold text-foreground">
-                        {section.heading}
+                        {stripRawHtml(section.heading)}
                       </h4>
                       {section.source && (
                         <span className="rounded-full bg-muted px-2.5 py-0.5 text-[10px] font-semibold text-muted-foreground">
-                          {section.source}
+                          {stripRawHtml(section.source)}
                         </span>
                       )}
                     </div>
@@ -301,7 +301,7 @@ export default function StudyGuideModal({
                             aria-hidden="true"
                             className="mt-[0.55em] h-1.5 w-1.5 shrink-0 rounded-full bg-indigo-500"
                           />
-                          <span className="flex-1 min-w-0">{pt}</span>
+                          <span className="flex-1 min-w-0">{stripRawHtml(pt)}</span>
                         </li>
                       ))}
                     </ul>
@@ -318,10 +318,10 @@ export default function StudyGuideModal({
                     className="rounded-2xl border border-border bg-background/40 p-4 space-y-1.5"
                   >
                     <h4 className="text-sm font-bold text-indigo-600 dark:text-indigo-400">
-                      {item.term}
+                      {stripRawHtml(item.term)}
                     </h4>
                     <p className="text-xs text-foreground/85 leading-relaxed">
-                      {item.definition}
+                      {stripRawHtml(item.definition)}
                     </p>
                   </div>
                 ))}
@@ -362,7 +362,7 @@ export default function StudyGuideModal({
                       className="flex w-full cursor-pointer items-center justify-between gap-3 p-4 text-left hover:bg-muted/40 transition"
                     >
                       <span className="text-sm font-semibold text-foreground leading-snug">
-                        {idx + 1}. {qa.question}
+                        {idx + 1}. {stripRawHtml(qa.question)}
                       </span>
                       {isOpen ? (
                         <ChevronUp className="h-4 w-4 text-muted-foreground shrink-0" />
@@ -372,7 +372,7 @@ export default function StudyGuideModal({
                     </button>
                     {isOpen && (
                       <div className="border-t border-border/60 bg-indigo-500/[0.04] px-4 py-3 text-xs text-foreground/85 leading-relaxed">
-                        {qa.answer}
+                        {stripRawHtml(qa.answer)}
                       </div>
                     )}
                   </div>

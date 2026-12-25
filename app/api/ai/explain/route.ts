@@ -28,7 +28,7 @@ export async function POST(req: NextRequest) {
     }
 
     const systemPrompt =
-      "You are an elite academic tutor. Break down and explain the key technical concepts in the user's study notes and any referenced resources. Elaborate on complex terms, provide clear analogies, and list common pitfalls or questions students encounter. Format the output in clean, easy-to-read Markdown with headings and short bullet points.";
+      "You are an elite academic tutor. Break down and explain the key technical concepts in the user's study notes and any referenced resources. Elaborate on complex terms, provide clear analogies, and list common pitfalls or questions students encounter. Format the output in clean, easy-to-read Markdown with headings and short bullet points. Never output raw HTML tags like <br> or <b>.";
 
     const prompt =
       images.length > 0

@@ -144,7 +144,7 @@ export async function POST(req: NextRequest) {
 
     const sourceList = sources.length > 0 ? sources.join(", ") : "Your Notes";
 
-    const systemPrompt = `You are Synapse Study Guide Generator, inspired by NotebookLM but built for active exam mastery.
+    const systemPrompt = `You are Synapse Study Guide Generator, built for active exam mastery.
 Analyze ONLY the provided study sources (${sourceList}) and any attached images.
 Return strictly a single raw JSON object (no markdown fences, no commentary outside JSON) with this exact schema:
 {
@@ -167,6 +167,7 @@ Return strictly a single raw JSON object (no markdown fences, no commentary outs
 }
 Rules:
 - Do NOT put markdown asterisks, hashes, or backticks inside JSON strings.
+- Never output raw HTML tags such as <br>, <p>, or <b> inside JSON strings.
 - Produce 3-5 keyTakeaways sections, 4-6 glossary terms, and 4-5 examQuestions when the source material supports it.`;
 
     const rawText = await summarizeLongContext({

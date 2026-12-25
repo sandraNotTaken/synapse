@@ -219,7 +219,7 @@ export default function DocumentScannerModal({
                 <div>
                   <p className="text-xs font-bold text-foreground">Upload PDFs, Word (.docx), Images or Text files</p>
                   <p className="text-[10px] text-muted-foreground mt-0.5">
-                    Extract notes dynamically using client parsing and AI-OCR.
+                    Extract notes dynamically from PDFs, Word docs, images, and text files.
                   </p>
                 </div>
 

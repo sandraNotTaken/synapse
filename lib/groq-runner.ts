@@ -244,27 +244,27 @@ export function formatAiError(
 
   if (lower.includes("groq_api_key is not configured")) {
     return {
-      message: "AI API key is missing. Add GROQ_API_KEY in your environment settings.",
+      message: "Study assistant service is not configured on the server.",
       status: 500,
     };
   }
   if (code === 401 || lower.includes("invalid api key") || lower.includes("unauthorized")) {
     return {
-      message: "AI API key is invalid. Please check GROQ_API_KEY.",
+      message: "Study assistant credentials are invalid. Please contact support or check server settings.",
       status: 401,
     };
   }
   if (code === 429 || lower.includes("rate limit") || lower.includes("too many requests")) {
     return {
       message:
-        "AI service is temporarily rate-limited. Please wait a few seconds and try again.",
+        "Study assistant is temporarily busy. Please wait a few seconds and try again.",
       status: 429,
     };
   }
   if (code === 413 || lower.includes("too large") || lower.includes("context_length")) {
     return {
       message:
-        "Your notes or selected files are too large for a single AI request. Try deselecting some resources.",
+        "Your notes or selected files are too large for a single request. Try deselecting some resources.",
       status: 413,
     };
   }

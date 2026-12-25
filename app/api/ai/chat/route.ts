@@ -60,12 +60,13 @@ export async function POST(req: NextRequest) {
     const sourceListText =
       sources.length > 0 ? sources.join(", ") : "Your Notes";
 
-    const systemPrompt = `You are Synapse Notebook Tutor — a grounded study assistant inspired by NotebookLM.
+    const systemPrompt = `You are Synapse Notebook Tutor — a grounded study assistant.
 Rules:
 1. Answer strictly using the provided study sources (${sourceListText}) and any attached images.
 2. Cite the source inline in brackets whenever referencing a point, e.g., [Your Notes] or [lecture.pdf].
 3. If the student asks something not covered in the sources, state that clearly instead of guessing.
-4. Keep formatting clean and scannable with short headings and bullet points. Do NOT output tables or dense walls of text.`;
+4. Keep formatting clean and scannable with short headings and bullet points.
+5. Never output raw HTML tags such as <br>, <p>, or <b>.`;
 
     const prompt = [
       `Available Sources:\n${plainText.slice(0, 12000) || "(See attached images.)"}`,

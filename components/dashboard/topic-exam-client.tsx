@@ -2,7 +2,7 @@
 
 import { useState, useEffect } from "react";
 import Link from "next/link";
-import { ArrowLeft, Award, CheckCircle2, XCircle, Sparkles, HelpCircle, Loader2, RefreshCw, ChevronLeft, ChevronRight, Timer, AlertCircle } from "lucide-react";
+import { ArrowLeft, Award, CheckCircle2, XCircle, Sparkles, HelpCircle, Loader2, RefreshCw, ChevronLeft, ChevronRight, Timer, AlertCircle, SkipForward } from "lucide-react";
 import { generatePracticeExam, submitPracticeExam } from "@/app/dashboard/topics/exam-actions";
 
 interface TopicExamClientProps {
@@ -70,13 +70,19 @@ export default function TopicExamClient({
     setSubmitting(true);
 
     let correctCount = 0;
+    let answeredCount = 0;
     questions.forEach((q) => {
-      if (selectedAnswers[q.id] === q.answer) {
-        correctCount += 1;
+      const selected = selectedAnswers[q.id];
+      if (selected !== undefined) {
+        answeredCount += 1;
+        if (selected === q.answer) {
+          correctCount += 1;
+        }
       }
     });
 
-    const finalScore = Math.round((correctCount / questions.length) * 100);
+    const finalScore =
+      answeredCount > 0 ? Math.round((correctCount / answeredCount) * 100) : 0;
     setScore(finalScore);
 
     try {
@@ -238,11 +244,11 @@ export default function TopicExamClient({
 
                 <button
                   onClick={handleSubmitExam}
-                  disabled={submitting || Object.keys(selectedAnswers).length < questions.length}
+                  disabled={submitting}
                   className="w-full rounded-xl bg-indigo-600 hover:bg-indigo-500 py-3 text-xs font-bold text-white transition disabled:opacity-40 disabled:cursor-not-allowed flex items-center justify-center gap-2 cursor-pointer shadow-md shadow-indigo-600/10"
                 >
                   {submitting ? <Loader2 className="h-4 w-4 animate-spin" /> : <Award className="h-4 w-4" />}
-                  Submit & Grade Exam
+                  Submit &amp; Grade Exam
                 </button>
               </div>
 
@@ -287,15 +293,34 @@ export default function TopicExamClient({
                   </div>
                 </div>
 
-                {/* Next/Prev Navigation toolbar */}
-                <div className="flex items-center justify-between">
+                {/* Next/Prev/Skip Navigation toolbar */}
+                <div className="flex flex-wrap items-center justify-between gap-2">
                   <button
                     disabled={activeIdx === 0}
                     onClick={() => setActiveIdx((prev) => prev - 1)}
                     className="flex cursor-pointer items-center justify-center gap-1.5 rounded-xl border border-border bg-card px-4 py-2.5 text-xs font-bold text-muted-foreground transition hover:bg-muted disabled:opacity-30 disabled:pointer-events-none"
                   >
                     <ChevronLeft className="h-4 w-4" />
-                    Previous Question
+                    Previous
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const qId = questions[activeIdx].id;
+                      setSelectedAnswers((prev) => {
+                        const copy = { ...prev };
+                        delete copy[qId];
+                        return copy;
+                      });
+                      if (activeIdx < questions.length - 1) {
+                        setActiveIdx((prev) => prev + 1);
+                      }
+                    }}
+                    className="flex cursor-pointer items-center justify-center gap-1.5 rounded-xl border border-amber-500/30 bg-amber-500/10 px-4 py-2.5 text-xs font-bold text-amber-600 dark:text-amber-400 transition hover:bg-amber-500/20"
+                  >
+                    <SkipForward className="h-4 w-4" />
+                    Skip Question
                   </button>
 
                   <button
@@ -303,7 +328,7 @@ export default function TopicExamClient({
                     onClick={() => setActiveIdx((prev) => prev + 1)}
                     className="flex cursor-pointer items-center justify-center gap-1.5 rounded-xl border border-border bg-card px-4 py-2.5 text-xs font-bold text-muted-foreground transition hover:bg-muted disabled:opacity-30 disabled:pointer-events-none"
                   >
-                    Next Question
+                    Next
                     <ChevronRight className="h-4 w-4" />
                   </button>
                 </div>
@@ -321,9 +346,31 @@ export default function TopicExamClient({
                 <div className="space-y-2">
                   <h2 className="text-3xl font-black text-foreground">Exam Graded!</h2>
                   <p className="text-sm text-muted-foreground leading-relaxed">
-                    You scored <strong className="text-indigo-500 text-lg font-bold">{score}%</strong> on this revision track.
+                    You scored <strong className="text-indigo-500 text-lg font-bold">{score}%</strong> on answered questions.
                   </p>
                 </div>
+
+                {(() => {
+                  const rightCount = questions.filter((q) => selectedAnswers[q.id] === q.answer).length;
+                  const skippedCount = questions.filter((q) => selectedAnswers[q.id] === undefined).length;
+                  const wrongCount = questions.length - rightCount - skippedCount;
+                  return (
+                    <div className="grid grid-cols-3 gap-3 max-w-md mx-auto">
+                      <div className="rounded-xl border border-emerald-500/20 bg-emerald-500/5 p-3 text-center">
+                        <span className="text-[10px] font-bold uppercase tracking-wider text-emerald-600 dark:text-emerald-400 block">Right</span>
+                        <span className="text-xl font-black text-emerald-600 dark:text-emerald-400">{rightCount}</span>
+                      </div>
+                      <div className="rounded-xl border border-rose-500/20 bg-rose-500/5 p-3 text-center">
+                        <span className="text-[10px] font-bold uppercase tracking-wider text-rose-600 dark:text-rose-400 block">Wrong</span>
+                        <span className="text-xl font-black text-rose-600 dark:text-rose-400">{wrongCount}</span>
+                      </div>
+                      <div className="rounded-xl border border-amber-500/20 bg-amber-500/5 p-3 text-center">
+                        <span className="text-[10px] font-bold uppercase tracking-wider text-amber-600 dark:text-amber-400 block">Skipped</span>
+                        <span className="text-xl font-black text-amber-600 dark:text-amber-400">{skippedCount}</span>
+                      </div>
+                    </div>
+                  );
+                })()}
 
                 <div className="max-w-md mx-auto p-4 rounded-2xl border border-emerald-500/20 bg-emerald-500/5 text-xs text-center font-semibold text-emerald-600 dark:text-emerald-400">
                   {score && score >= 80
@@ -357,7 +404,8 @@ export default function TopicExamClient({
                 <div className="space-y-4">
                   {questions.map((q, idx) => {
                     const selected = selectedAnswers[q.id];
-                    const isCorrect = selected === q.answer;
+                    const isSkipped = selected === undefined;
+                    const isCorrect = !isSkipped && selected === q.answer;
 
                     return (
                       <div
@@ -365,6 +413,8 @@ export default function TopicExamClient({
                         className={`rounded-2xl border p-6 space-y-4 transition ${
                           isCorrect
                             ? "border-emerald-500/20 bg-emerald-500/[0.02]"
+                            : isSkipped
+                            ? "border-amber-500/25 bg-amber-500/[0.03]"
                             : "border-rose-500/20 bg-rose-500/[0.02]"
                         }`}
                       >
@@ -376,10 +426,12 @@ export default function TopicExamClient({
                             className={`px-2.5 py-1 rounded-full text-[10px] uppercase font-bold border ${
                               isCorrect
                                 ? "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-500/20"
+                                : isSkipped
+                                ? "bg-amber-500/10 text-amber-600 dark:text-amber-400 border-amber-500/25"
                                 : "bg-rose-500/10 text-rose-600 dark:text-rose-400 border-rose-500/20"
                             }`}
                           >
-                            {isCorrect ? "Correct" : "Incorrect"}
+                            {isCorrect ? "Right" : isSkipped ? "Skipped" : "Wrong"}
                           </span>
                         </div>
 

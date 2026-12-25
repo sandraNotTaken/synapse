@@ -7,13 +7,69 @@ interface FormattedMarkdownProps {
   compact?: boolean;
 }
 
+const BR_SENTINEL = "§§BR§§";
+
+function decodeEntities(text: string): string {
+  return text
+    .replace(/&nbsp;/gi, " ")
+    .replace(/&amp;/gi, "&")
+    .replace(/&lt;/gi, "<")
+    .replace(/&gt;/gi, ">")
+    .replace(/&quot;/gi, '"')
+    .replace(/&#39;/gi, "'");
+}
+
 /**
- * Cleans stray markdown tokens (unmatched asterisks, hashes, underscores)
- * while converting inline emphasis, code, and links to styled React elements.
+ * Strips raw HTML elements (like `<br>`, `<b>`, `<p>`) and stray markdown tokens
+ * for plain-text slots such as headings, glossary cards, and Q&A summaries.
  */
+export function stripRawHtml(text: string): string {
+  if (!text) return "";
+  return decodeEntities(
+    text
+      .replace(/\\n/g, "\n")
+      .replace(/\\"/g, '"')
+      .replace(/<br\s*\/?>/gi, " ")
+      .replace(/<\/?[a-zA-Z][^>]*>/g, "")
+      .replace(/\*{1,3}/g, "")
+      .replace(/_{2,}/g, "")
+      .replace(/^#{1,6}\s*/gm, "")
+      .replace(/\s+/g, " ")
+      .trim()
+  );
+}
+
+/**
+ * Pre-normalizes escaped sequences and inline HTML tags so no literal HTML
+ * tags (like `<br>`) ever leak into rendered UI text.
+ */
+function normalizeSource(raw: string): string {
+  const step1 = raw
+    .replace(/\\n/g, "\n")
+    .replace(/\\"/g, '"')
+    .replace(/\r\n/g, "\n")
+    .replace(/<(strong|b)\b[^>]*>([\s\S]*?)<\/\1>/gi, "**$2**")
+    .replace(/<(em|i)\b[^>]*>([\s\S]*?)<\/\1>/gi, "*$2*")
+    .replace(/<code\b[^>]*>([\s\S]*?)<\/code>/gi, "`$1`")
+    .replace(/<\/(p|div|li|h[1-6]|tr)>/gi, "\n")
+    .replace(/<hr\s*\/?>/gi, "\n---\n");
+
+  const lines = step1.split("\n").map((line) => {
+    const trimmed = line.trim();
+    const isPipeRow =
+      trimmed.startsWith("|") || (trimmed.match(/\|/g)?.length ?? 0) >= 2;
+    const brReplaced = isPipeRow
+      ? line.replace(/<br\s*\/?>/gi, BR_SENTINEL)
+      : line.replace(/<br\s*\/?>/gi, "\n");
+    // Strip any remaining HTML tags so literal tags never appear as text
+    return decodeEntities(brReplaced.replace(/<\/?[a-zA-Z][^>]*>/g, ""));
+  });
+
+  return lines.join("\n").replace(/\\/g, "");
+}
+
 function renderInline(raw: string): React.ReactNode[] {
   const nodes: React.ReactNode[] = [];
-  // Matches: [label](url) | **bold** | __bold__ | *italic* | _italic_ | `code`
   const tokenRegex =
     /\[([^\]]+)\]\((https?:\/\/[^\s)]+|\/[^\s)]+)\)|\*\*([^*\n]+)\*\*|__([^_\n]+)__|\*([^*\n]+)\*|`([^`\n]+)`/g;
 
@@ -22,7 +78,10 @@ function renderInline(raw: string): React.ReactNode[] {
   let keyIdx = 0;
 
   const stripStraySymbols = (text: string) =>
-    text.replace(/\*{1,3}/g, "").replace(/_{2,}/g, "");
+    text
+      .replace(/\*{1,3}/g, "")
+      .replace(/_{2,}/g, "")
+      .replace(/<\/?[a-zA-Z][^>]*>/g, "");
 
   while ((match = tokenRegex.exec(raw)) !== null) {
     if (match.index > lastIndex) {
@@ -76,71 +135,148 @@ function renderInline(raw: string): React.ReactNode[] {
   return nodes;
 }
 
+function isTableSeparatorLine(line: string): boolean {
+  const cleaned = line.trim().replace(/^\|/, "").replace(/\|$/, "");
+  if (!cleaned.includes("-") || !cleaned.includes("|")) {
+    return /^:?-{2,}:?$/.test(cleaned.trim());
+  }
+  return cleaned
+    .split("|")
+    .every((cell) => /^\s*:?-{1,}:?\s*$/.test(cell));
+}
+
+function isTableRowLine(line: string): boolean {
+  const trimmed = line.trim();
+  if (!trimmed) return false;
+  if (trimmed.startsWith("|")) return true;
+  return (trimmed.match(/\|/g)?.length ?? 0) >= 2;
+}
+
+function splitTableCells(line: string): string[] {
+  const trimmed = line.trim().replace(/^\|/, "").replace(/\|$/, "");
+  return trimmed.split("|").map((cell) => cell.trim());
+}
+
+function renderCellContent(cell: string): React.ReactNode {
+  const segments = cell
+    .split(BR_SENTINEL)
+    .map((s) => s.trim())
+    .filter(Boolean);
+
+  if (segments.length <= 1) {
+    return renderInline(segments[0] ?? "");
+  }
+
+  return (
+    <div className="space-y-1.5">
+      {segments.map((seg, idx) => (
+        <div key={idx} className="leading-relaxed">
+          {renderInline(seg)}
+        </div>
+      ))}
+    </div>
+  );
+}
+
 export default function FormattedMarkdown({
   content,
   compact = false,
 }: FormattedMarkdownProps) {
   if (!content) return null;
 
-  const normalized = content
-    .replace(/\\n/g, "\n")
-    .replace(/\\"/g, '"')
-    .replace(/\\/g, "")
-    .replace(/\r\n/g, "\n");
-
+  const normalized = normalizeSource(content);
   const lines = normalized.split("\n");
   const elements: React.ReactNode[] = [];
 
-  lines.forEach((rawLine, idx) => {
-    const leadingSpaces = rawLine.match(/^(\s*)/)?.[1].replace(/\t/g, "  ").length ?? 0;
+  let i = 0;
+  while (i < lines.length) {
+    const rawLine = lines[i];
+    const trimmed = rawLine.trim();
+
+    // Group consecutive markdown table lines into a single semantic HTML <table>
+    if (isTableRowLine(rawLine)) {
+      const tableLines: string[] = [];
+      while (i < lines.length && isTableRowLine(lines[i])) {
+        tableLines.push(lines[i]);
+        i++;
+      }
+
+      const dataRows = tableLines
+        .filter((l) => !isTableSeparatorLine(l))
+        .map(splitTableCells)
+        .filter((cells) => cells.some((c) => c.length > 0));
+
+      if (dataRows.length > 0) {
+        const headerRow = dataRows[0];
+        const bodyRows = dataRows.slice(1);
+        const colCount = Math.max(
+          headerRow.length,
+          ...bodyRows.map((r) => r.length)
+        );
+
+        elements.push(
+          <div
+            key={`table-${i}`}
+            className="my-4 overflow-x-auto rounded-2xl border border-border/80 bg-card/60 shadow-sm"
+          >
+            <table className="w-full border-collapse text-left text-xs sm:text-sm">
+              <thead className="bg-muted/70 text-foreground border-b border-border/80">
+                <tr>
+                  {Array.from({ length: colCount }).map((_, cIdx) => (
+                    <th
+                      key={cIdx}
+                      className="px-4 py-3 font-bold align-top leading-relaxed min-w-[130px] break-words border-r border-border/40 last:border-r-0"
+                    >
+                      {renderCellContent(headerRow[cIdx] ?? "")}
+                    </th>
+                  ))}
+                </tr>
+              </thead>
+              {bodyRows.length > 0 && (
+                <tbody className="divide-y divide-border/50">
+                  {bodyRows.map((row, rIdx) => (
+                    <tr
+                      key={rIdx}
+                      className="transition-colors hover:bg-muted/30"
+                    >
+                      {Array.from({ length: colCount }).map((_, cIdx) => (
+                        <td
+                          key={cIdx}
+                          className="px-4 py-3 align-top text-foreground/85 leading-relaxed min-w-[130px] break-words border-r border-border/30 last:border-r-0"
+                        >
+                          {renderCellContent(row[cIdx] ?? "")}
+                        </td>
+                      ))}
+                    </tr>
+                  ))}
+                </tbody>
+              )}
+            </table>
+          </div>
+        );
+      }
+      continue;
+    }
+
+    const leadingSpaces =
+      rawLine.match(/^(\s*)/)?.[1].replace(/\t/g, "  ").length ?? 0;
     const indentLevel = Math.min(2, Math.floor(leadingSpaces / 2));
     const indentClass =
       indentLevel === 2 ? "ml-8" : indentLevel === 1 ? "ml-4" : "";
-    const trimmed = rawLine.trim();
 
     if (!trimmed) {
       elements.push(
-        <div key={idx} className={compact ? "h-1.5" : "h-2.5"} />
+        <div key={i} className={compact ? "h-1.5" : "h-2.5"} />
       );
-      return;
+      i++;
+      continue;
     }
 
     // Horizontal rule
     if (/^([-*_])\1{2,}$/.test(trimmed)) {
-      elements.push(<hr key={idx} className="my-3 border-border/60" />);
-      return;
-    }
-
-    // Markdown table separator line (skip raw | --- | rows)
-    if (/^\|?[\s:-]+\|[\s|:-]*$/.test(trimmed)) {
-      return;
-    }
-
-    // Markdown table content row -> clean spaced inline cells
-    if (trimmed.startsWith("|") && trimmed.endsWith("|")) {
-      const cells = trimmed
-        .slice(1, -1)
-        .split("|")
-        .map((c) => c.trim())
-        .filter(Boolean);
-      if (cells.length > 0) {
-        elements.push(
-          <div
-            key={idx}
-            className="grid gap-2 rounded-lg bg-muted/40 px-3 py-1.5 my-1 text-foreground/85"
-            style={{
-              gridTemplateColumns: `repeat(${cells.length}, minmax(0, 1fr))`,
-            }}
-          >
-            {cells.map((cell, cIdx) => (
-              <span key={cIdx} className="min-w-0 break-words leading-relaxed">
-                {renderInline(cell)}
-              </span>
-            ))}
-          </div>
-        );
-      }
-      return;
+      elements.push(<hr key={i} className="my-3.5 border-border/60" />);
+      i++;
+      continue;
     }
 
     // Headings (#, ##, ###, ####)
@@ -151,9 +287,9 @@ export default function FormattedMarkdown({
       if (level === 1) {
         elements.push(
           <h2
-            key={idx}
+            key={i}
             className={`font-bold text-foreground border-b border-border/50 pb-1.5 ${
-              compact ? "mt-3 mb-1.5 text-sm" : "mt-5 mb-2.5 text-xl"
+              compact ? "mt-3.5 mb-2 text-sm" : "mt-5 mb-2.5 text-xl"
             }`}
           >
             {renderInline(text)}
@@ -162,9 +298,9 @@ export default function FormattedMarkdown({
       } else if (level === 2) {
         elements.push(
           <h3
-            key={idx}
+            key={i}
             className={`font-bold text-foreground ${
-              compact ? "mt-3 mb-1 text-[13px]" : "mt-4 mb-2 text-lg"
+              compact ? "mt-3 mb-1.5 text-[13px]" : "mt-4 mb-2 text-lg"
             }`}
           >
             {renderInline(text)}
@@ -173,7 +309,7 @@ export default function FormattedMarkdown({
       } else {
         elements.push(
           <h4
-            key={idx}
+            key={i}
             className={`font-semibold text-foreground/95 ${
               compact ? "mt-2.5 mb-1 text-xs" : "mt-3.5 mb-1.5 text-base"
             }`}
@@ -182,30 +318,32 @@ export default function FormattedMarkdown({
           </h4>
         );
       }
-      return;
+      i++;
+      continue;
     }
 
     // Blockquote
     if (trimmed.startsWith("> ")) {
       elements.push(
         <blockquote
-          key={idx}
-          className={`border-l-2 border-indigo-500/40 pl-3 italic text-muted-foreground leading-relaxed my-2 ${indentClass}`}
+          key={i}
+          className={`border-l-2 border-indigo-500/40 pl-3.5 italic text-muted-foreground leading-relaxed my-2.5 ${indentClass}`}
         >
           {renderInline(trimmed.slice(2))}
         </blockquote>
       );
-      return;
+      i++;
+      continue;
     }
 
-    // Numbered list item (e.g. "1. Item")
+    // Numbered list item
     const orderedMatch = trimmed.match(/^(\d+)[.)]\s+(.+)$/);
     if (orderedMatch) {
       elements.push(
         <div
-          key={idx}
+          key={i}
           className={`flex items-start gap-2.5 text-foreground/85 leading-relaxed ${
-            compact ? "my-1.5 pl-1" : "my-1.5 pl-2"
+            compact ? "my-1.5 pl-1" : "my-2 pl-2"
           } ${indentClass}`}
         >
           <span className="shrink-0 font-bold text-indigo-600 dark:text-indigo-400 tabular-nums min-w-[1.25rem]">
@@ -216,49 +354,50 @@ export default function FormattedMarkdown({
           </span>
         </div>
       );
-      return;
+      i++;
+      continue;
     }
 
-    // Bullet list item (-, *, •)
+    // Bullet list item
     const bulletMatch = trimmed.match(/^[-*•]\s+(.+)$/);
     if (bulletMatch) {
       elements.push(
         <div
-          key={idx}
+          key={i}
           className={`flex items-start gap-2.5 text-foreground/85 leading-relaxed ${
-            compact ? "my-1.5 pl-2" : "my-1.5 pl-3"
+            compact ? "my-1.5 pl-2" : "my-2 pl-3"
           } ${indentClass}`}
         >
           <span
             aria-hidden="true"
-            className={`shrink-0 rounded-full bg-indigo-500/80 dark:bg-indigo-400/80 ${
-              compact ? "mt-[0.55em] h-1.5 w-1.5" : "mt-[0.55em] h-1.5 w-1.5"
-            }`}
+            className="shrink-0 rounded-full bg-indigo-500/80 dark:bg-indigo-400/80 mt-[0.55em] h-1.5 w-1.5"
           />
           <span className="flex-1 min-w-0 break-words">
             {renderInline(bulletMatch[1])}
           </span>
         </div>
       );
-      return;
+      i++;
+      continue;
     }
 
-    // Regular paragraph (strip any stray leading # tokens)
+    // Regular paragraph
     const cleanedParagraph = trimmed.replace(/^#{1,6}\s*/, "");
     elements.push(
       <p
-        key={idx}
+        key={i}
         className={`text-foreground/85 leading-relaxed break-words ${
-          compact ? "my-1.5" : "my-2"
+          compact ? "my-2" : "my-2.5"
         } ${indentClass}`}
       >
         {renderInline(cleanedParagraph)}
       </p>
     );
-  });
+    i++;
+  }
 
   return (
-    <div className={compact ? "text-xs space-y-0.5" : "text-sm space-y-0.5"}>
+    <div className={compact ? "text-xs space-y-1" : "text-sm space-y-1"}>
       {elements}
     </div>
   );
